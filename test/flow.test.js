@@ -1,0 +1,99 @@
+// Integration tests: boots the real Worker with `wrangler dev` (fake reader, no API key needed).
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const PORT = 8799;
+const BASE = `http://127.0.0.1:${PORT}`;
+const KEY = 'devkey123456789'; // passed to the Worker with --var below
+let proc;
+
+const crc = (buf) => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } let x = 0xffffffff; for (const b of buf) x = t[(x ^ b) & 255] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+function png(w, h, [r, g, b] = [233, 216, 196], seed = 0) {
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  raw[1] = seed; // make otherwise-identical images hash differently
+  const chunk = (type, data) => { const t = Buffer.from(type), len = Buffer.alloc(4), c = Buffer.alloc(4); len.writeUInt32BE(data.length); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const f = (p, o = {}) => fetch(BASE + p, { ...o, headers: { 'x-key': KEY, ...(o.headers || {}) } });
+const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 150)); } throw new Error('timeout'); };
+
+before(async () => {
+  proc = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'MOCK_AI:1', '--var', `APP_KEY:${KEY}`, '--persist-to', fs.mkdtempSync(path.join(os.tmpdir(), 'rb-'))], { stdio: 'ignore' });
+  await until(async () => (await fetch(BASE + '/api/recipes').catch(() => null))?.status === 401, 60000);
+});
+after(() => proc?.kill('SIGTERM'));
+
+test('locked without the right key', async () => {
+  assert.equal((await fetch(BASE + '/api/recipes')).status, 401);
+  assert.equal((await fetch(BASE + '/api/recipes', { headers: { 'x-key': 'wrong-key-1234567' } })).status, 401);
+  assert.equal((await fetch(BASE + '/')).status, 401);
+});
+
+test('opening the link with the key sets a cookie and hides the key', async () => {
+  const r = await fetch(`${BASE}/?key=${KEY}`, { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/');
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const page = await fetch(BASE + '/', { headers: { cookie } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Recipe Box/);
+});
+
+test('manifest carries the key only when asked with it', async () => {
+  assert.equal((await (await fetch(`${BASE}/manifest.webmanifest?key=${KEY}`)).json()).start_url, `/?key=${KEY}`);
+  assert.equal((await (await fetch(`${BASE}/manifest.webmanifest`)).json()).start_url, '/');
+});
+
+test('upload -> pending -> ready, images served, duplicate ignored, delete', async () => {
+  const img = png(600, 900);
+  const up = await f('/api/recipes', { method: 'POST', headers: { 'content-type': 'image/png' }, body: img });
+  assert.equal(up.status, 201);
+  const { id } = await up.json();
+  assert.equal((await (await f(`/api/recipes/${id}`)).json()).status, 'pending');
+  const rec = await until(async () => { const r = await (await f(`/api/recipes/${id}`)).json(); return r.status === 'ready' && r; });
+  assert.equal(rec.title, 'Lemon Garlic Roast Chicken');
+  assert.ok(rec.ingredients.length && rec.steps.length);
+  for (const p of [`/img/${id}.jpg`, `/img/${id}-thumb.jpg`]) {
+    const r = await f(p);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  }
+  const dup = await (await f('/api/recipes', { method: 'POST', body: img })).json();
+  assert.equal(dup.duplicate, true);
+  await f(`/api/recipes/${id}`, { method: 'DELETE' });
+  assert.equal((await f(`/api/recipes/${id}`)).status, 404);
+  assert.equal((await f(`/img/${id}.jpg`)).status, 404);
+});
+
+test('multipart form upload works too (Shortcuts "Form" mode)', async () => {
+  const fd = new FormData();
+  fd.append('file', new Blob([png(500, 700, [10, 20, 30], 7)], { type: 'image/png' }), 'Screenshot.png');
+  const r = await f('/api/recipes', { method: 'POST', body: fd });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+});
+
+test('retry puts a recipe back through the reader', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(400, 400, [1, 2, 3], 9) })).json();
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+  assert.equal((await f(`/api/recipes/${id}/retry`, { method: 'POST' })).status, 200);
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+});
+
+test('garbage and empty uploads are rejected', async () => {
+  assert.equal((await f('/api/recipes', { method: 'POST', body: Buffer.alloc(500, 1) })).status, 400);
+  assert.equal((await f('/api/recipes', { method: 'POST', body: Buffer.alloc(0) })).status, 400);
+});
+
+test('a long screenshot is accepted and read', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(1170, 5200, [5, 5, 5], 3) })).json();
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+});

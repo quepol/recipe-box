@@ -1,0 +1,15 @@
+{
+  "name": "recipe-box",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Screenshot a recipe, get it in the recipe box. Runs on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/flow.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}
