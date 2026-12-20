@@ -142,6 +142,7 @@ export class Box extends DurableObject {
       this.patch(id, {
         status: 'ready',
         error: null,
+        detail: '',
         title: (r.title || 'Untitled recipe').trim(),
         description: r.description || '',
         servings: r.servings || '',
@@ -155,13 +156,17 @@ export class Box extends DurableObject {
       });
     } catch (e) {
       console.error('read failed', id, e?.message || e);
-      this.patch(id, { status: 'failed', error: e instanceof ReaderError && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again." });
+      this.patch(id, {
+        status: 'failed',
+        error: e instanceof ReaderError && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again.",
+        detail: String(e?.message || e).slice(0, 300), // technical reason, shown small on the card
+      });
     }
   }
 }
 
 const summary = (r) => ({
-  id: r.id, status: r.status, error: r.error, title: r.title, description: r.description, servings: r.servings,
+  id: r.id, status: r.status, error: r.error, detail: r.detail, title: r.title, description: r.description, servings: r.servings,
   time: [r.prepTime && `Prep ${r.prepTime}`, r.cookTime && `Cook ${r.cookTime}`].filter(Boolean).join(' · '),
   createdAt: r.createdAt,
 });

@@ -25,10 +25,12 @@ const f = (p, o = {}) => fetch(BASE + p, { ...o, headers: { 'x-key': KEY, ...(o.
 const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 150)); } throw new Error('timeout'); };
 
 before(async () => {
-  proc = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'MOCK_AI:1', '--var', `APP_KEY:${KEY}`, '--persist-to', fs.mkdtempSync(path.join(os.tmpdir(), 'rb-'))], { stdio: 'ignore' });
+  if ((await fetch(BASE + '/api/recipes').catch(() => null))) throw new Error(`Something is already listening on port ${PORT}; stop it first.`);
+  proc = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'MOCK_AI:1', '--var', `APP_KEY:${KEY}`, '--persist-to', fs.mkdtempSync(path.join(os.tmpdir(), 'rb-'))], { stdio: 'ignore', detached: true });
   await until(async () => (await fetch(BASE + '/api/recipes').catch(() => null))?.status === 401, 60000);
 });
-after(() => proc?.kill('SIGTERM'));
+// Kill the whole process group: wrangler and workerd are children of npx and would otherwise leak.
+after(() => { try { process.kill(-proc.pid, 'SIGTERM'); } catch {} });
 
 test('locked without the right key', async () => {
   assert.equal((await fetch(BASE + '/api/recipes')).status, 401);

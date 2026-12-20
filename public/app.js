@@ -66,7 +66,7 @@ function card(r) {
     return $(`<div class="card">${thumb}<div><h3><span class="spin"></span>Reading…</h3><p class="meta">This takes a few seconds.</p></div></div>`);
   }
   if (r.status === 'failed') {
-    const el = $(`<div class="card failed">${thumb}<div><h3>Couldn’t add this one</h3><p class="meta">${esc(r.error)}</p>
+    const el = $(`<div class="card failed">${thumb}<div><h3>Couldn’t add this one</h3><p class="meta">${esc(r.error)}</p>${r.detail ? `<p class="meta" style="font-size:.75rem;word-break:break-word">${esc(r.detail)}</p>` : ''}
       <div class="actions"><button data-a="retry">Try again</button><button class="quiet" data-a="del">Delete</button></div></div></div>`);
     el.querySelector('[data-a=retry]').onclick = async () => { await api(`/api/recipes/${r.id}/retry`, { method: 'POST' }); showList(); };
     el.querySelector('[data-a=del]').onclick = async () => { await api(`/api/recipes/${r.id}`, { method: 'DELETE' }); showList(); };
