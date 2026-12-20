@@ -3,6 +3,9 @@
 Screenshot a recipe → tap **Share → Recipe Box** → it shows up, cleaned up, in the recipe box.
 
 - A Claude vision model reads the screenshot (long scrolling screenshots are sliced so the text stays readable) and turns it into title, ingredients, method, notes and source.
+- **Tags are automatic.** Each recipe is filed under a meal (Dinner, Breakfast, Sweets, Sides & snacks, Drinks), a main ingredient, a time, and occasions (Holiday, Cold-weather, Summer). Dietary tags (Gluten-free, Lactose-free, Dairy-free, Vegetarian, Vegan, Nut-free, Egg-free) are added **only when the screenshot itself says so**, never guessed from the ingredients. Any tag can be changed by hand on the recipe page (**Tags → Change**), and a hand-fixed tag survives a re-read.
+- **The Recipe Box is the home screen.** Meal buttons, a *Narrow down by tag* drawer (only tags she actually has appear), and search that looks inside ingredients, not just titles. **+ Add** (top right) imports screenshots from her camera roll.
+- **Tonight?** suggests three dinners for how much time she has. It favours recipes she has never made, then the ones she hasn't made in longest, and changes daily. **I made this** on a recipe feeds it.
 - A home-screen web app. Text follows the iPhone's **Larger Text** setting; ingredients and steps are tap-to-tick; the screen stays awake while cooking.
 - The original screenshot is kept on every recipe, so nothing is lost if the reader got something wrong.
 - Duplicate screenshots are ignored. Anything that isn't a recipe shows a plain-English message with **Try again / Delete**.
@@ -72,10 +75,14 @@ npm run dev                      # http://localhost:8787/?key=devkey123456789
 npm test                         # boots the Worker, runs upload/read/retry/dedupe/auth tests
 ```
 
-`RECIPE_MODEL` (a plain variable) overrides the model (default `claude-sonnet-5-5`).
+`RECIPE_MODEL` (a plain variable) overrides the model (default `claude-sonnet-5-5`). With the fake reader (`MOCK_AI=1`) each upload becomes one of six sample recipes, so a dev box has variety to filter and search.
+
+## Adding tags to an existing box
+
+Recipes read before tags existed are re-read once, automatically, the first time the Worker starts after an upgrade (about a cent or two each). Nothing to do. If you add something new to the reader later, bump `SCHEMA` in `src/box.js` and old recipes will pick it up the same way.
 
 ## Not built yet (good next steps)
 
 - A recipe that spans two separate screenshots is currently two recipes. A "combine" action would fix it.
-- Editing a recipe's text in-app (today: Try again, or delete).
-- Tags/categories, a shopping list, and a photo of the finished dish.
+- Editing a recipe's *text* in-app (today: Try again, or delete). Tags can already be edited.
+- A shopping list, and a photo of the finished dish.

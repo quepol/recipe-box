@@ -1,4 +1,5 @@
 // Turns screenshot slices into a structured recipe with Claude.
+import { COURSES, DIETS, OCCASIONS } from '../public/tags.js';
 const MODEL_DEFAULT = 'claude-sonnet-5-5';
 
 const TOOL = {
@@ -30,8 +31,21 @@ const TOOL = {
       notes: { type: 'string', description: 'Tips, storage notes, substitutions from the screenshot. Empty if none.' },
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
       incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
+      course: { type: 'string', enum: COURSES, description: 'Where this belongs in the recipe box. Desserts and baked goods are both "Sweets". Pick exactly one.' },
+      main_ingredient: { type: 'string', description: 'The one main ingredient or dish type, one or two words, e.g. "Chicken", "Pasta", "Salmon", "Soup", "Cookies".' },
+      total_minutes: { type: 'integer', description: 'Total time to get it on the table, in minutes. Use the times shown; add prep and cook if both are given. If none are shown, make a sensible estimate from the steps. Never leave it out.' },
+      diet: {
+        type: 'array',
+        items: { type: 'string', enum: DIETS },
+        description: 'Dietary labels, ONLY if the screenshot itself says so (a title, caption, label or hashtag such as "gluten-free" or "dairy free"). Never work it out from the ingredients: a wrong label could hurt someone. Empty if none are stated.',
+      },
+      occasions: {
+        type: 'array',
+        items: { type: 'string', enum: OCCASIONS },
+        description: 'Only when clearly seasonal: Holiday (Christmas, Thanksgiving, Easter and similar), Cold-weather (soups, stews, braises, hot drinks) or Summer (grilling, cold salads, ice cream). Usually empty.',
+      },
     },
-    required: ['is_recipe', 'title', 'ingredients', 'steps'],
+    required: ['is_recipe', 'title', 'ingredients', 'steps', 'course', 'main_ingredient', 'total_minutes'],
   },
 };
 
@@ -43,6 +57,7 @@ The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages a
 - Keep the author's units. Tidy obvious typos and line-wrap damage. Put the quantity first in each ingredient.
 - Split a paragraph of instructions into separate steps when natural.
 - If it is not a recipe, set is_recipe to false and say what it is.
+- Dietary labels (diet) must be stated in the screenshot. Do not infer them.
 Always respond by calling the save_recipe tool. Do not reply with plain text.`;
 
 export class ReaderError extends Error {
@@ -50,7 +65,7 @@ export class ReaderError extends Error {
 }
 
 export async function readRecipe(env, slices) {
-  if (env.MOCK_AI) return mock();
+  if (env.MOCK_AI) return mock(slices);
   if (!env.ANTHROPIC_API_KEY) throw new ReaderError('ANTHROPIC_API_KEY not set', 'The recipe reader is not set up yet.');
 
   const content = [
@@ -83,28 +98,32 @@ export async function readRecipe(env, slices) {
   return use.input;
 }
 
-// Local development / tests with no API key (MOCK_AI=1).
-async function mock() {
+// Local development / tests with no API key (MOCK_AI=1). Picks one of several
+// sample recipes from the image bytes, so a dev box has variety to filter.
+const SAMPLES = [
+  { title: 'Lemon Garlic Roast Chicken', description: 'Crispy skin, juicy inside, one pan.', servings: '4', prep_time: '15 min', cook_time: '1 hr 15 min', course: 'Dinner', main_ingredient: 'Chicken', total_minutes: 90, diet: [], occasions: ['Cold-weather'],
+    ingredients: [{ section: '', items: ['1 whole chicken (about 4 lb)', '4 cloves garlic, minced', '2 lemons', '3 tbsp butter, softened', '1 lb baby potatoes, halved'] }],
+    steps: ['Heat the oven to 425°F. Pat the chicken very dry.', 'Mix butter, garlic, lemon zest, salt and pepper. Rub under and over the skin.', 'Roast 1 hr to 1 hr 15 min, until the thigh reads 165°F. Rest 10 minutes.'], source: '@weeknightcook on Instagram' },
+  { title: 'Sheet Pan Gnocchi and Sausage', description: '', servings: '4', prep_time: '10 min', cook_time: '20 min', course: 'Dinner', main_ingredient: 'Sausage', total_minutes: 30, diet: [], occasions: [],
+    ingredients: [{ section: '', items: ['1 lb gnocchi', '1 lb Italian sausage', '2 bell peppers, sliced', '1 red onion, wedged', '3 tbsp olive oil'] }],
+    steps: ['Heat the oven to 425°F.', 'Toss everything with the oil on a sheet pan.', 'Roast 20 minutes, stirring once.'], source: '' },
+  { title: 'Thai Coconut Curry', description: 'Weeknight curry, ready in 25.', servings: '4', prep_time: '10 min', cook_time: '15 min', course: 'Dinner', main_ingredient: 'Tofu', total_minutes: 25, diet: ['Vegetarian', 'Dairy-free'], occasions: [],
+    ingredients: [{ section: '', items: ['1 can coconut milk', '2 tbsp red curry paste', '1 block tofu, cubed', '1 head broccoli', '1 lime'] }],
+    steps: ['Simmer the paste and coconut milk 3 minutes.', 'Add tofu and broccoli; cook 10 minutes.', 'Finish with lime and serve over rice.'], source: '' },
+  { title: 'Overnight Oats', description: '', servings: '1', prep_time: '5 min', cook_time: '', course: 'Breakfast', main_ingredient: 'Oats', total_minutes: 10, diet: ['Lactose-free'], occasions: [],
+    ingredients: [{ section: '', items: ['½ cup rolled oats', '½ cup oat milk', '1 tbsp chia seeds', '1 tbsp maple syrup'] }],
+    steps: ['Stir everything together in a jar.', 'Refrigerate overnight.'], source: '' },
+  { title: 'Gingerbread Cookies', description: '', servings: '24 cookies', prep_time: '30 min', cook_time: '12 min', course: 'Sweets', main_ingredient: 'Cookies', total_minutes: 120, diet: [], occasions: ['Holiday'],
+    ingredients: [{ section: '', items: ['3 cups flour', '½ cup molasses', '1 tbsp ground ginger', '½ cup butter', '¾ cup brown sugar'] }],
+    steps: ['Cream the butter and sugar; beat in the molasses.', 'Mix in the dry ingredients and chill 1 hour.', 'Roll, cut and bake at 350°F for 10 to 12 minutes.'], source: '' },
+  { title: 'Flourless Chocolate Cake', description: 'Naturally gluten-free.', servings: '8', prep_time: '15 min', cook_time: '35 min', course: 'Sweets', main_ingredient: 'Chocolate', total_minutes: 50, diet: ['Gluten-free'], occasions: [],
+    ingredients: [{ section: '', items: ['8 oz dark chocolate', '½ cup butter', '4 eggs', '¾ cup sugar', '¼ cup cocoa'] }],
+    steps: ['Melt the chocolate and butter.', 'Whisk in sugar, eggs and cocoa.', 'Bake at 375°F for 25 minutes.'], source: '' },
+];
+
+async function mock(slices) {
   await new Promise((r) => setTimeout(r, 1200));
-  return {
-    is_recipe: true,
-    title: 'Lemon Garlic Roast Chicken',
-    description: 'Crispy skin, juicy inside, one pan.',
-    servings: '4',
-    prep_time: '15 min',
-    cook_time: '1 hr 15 min',
-    ingredients: [
-      { section: '', items: ['1 whole chicken (about 4 lb)', '4 cloves garlic, minced', '2 lemons', '3 tbsp butter, softened', '1 tsp salt', '½ tsp black pepper'] },
-      { section: 'For the pan', items: ['1 lb baby potatoes, halved', '1 onion, wedged'] },
-    ],
-    steps: [
-      'Heat the oven to 425°F. Pat the chicken very dry.',
-      'Mix butter, garlic, zest of one lemon, salt and pepper. Rub under and over the skin.',
-      'Stuff the cavity with the zested lemon, halved. Scatter potatoes and onion in the pan and set the chicken on top.',
-      'Roast 1 hr to 1 hr 15 min, until the thigh reads 165°F. Rest 10 minutes before carving.',
-    ],
-    notes: 'Squeeze the second lemon over everything before serving.',
-    source: '@weeknightcook on Instagram',
-    incomplete: false,
-  };
+  let h = 0;
+  for (const b of slices[0].slice(0, 4000)) h = (h * 31 + b) | 0;
+  return { is_recipe: true, notes: '', incomplete: false, ...SAMPLES[Math.abs(h) % SAMPLES.length] };
 }
