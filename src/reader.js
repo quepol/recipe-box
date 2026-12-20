@@ -42,7 +42,8 @@ The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages a
 - Ignore ads, likes, comments, navigation and app chrome.
 - Keep the author's units. Tidy obvious typos and line-wrap damage. Put the quantity first in each ingredient.
 - Split a paragraph of instructions into separate steps when natural.
-- If it is not a recipe, set is_recipe to false and say what it is.`;
+- If it is not a recipe, set is_recipe to false and say what it is.
+Always respond by calling the save_recipe tool. Do not reply with plain text.`;
 
 export class ReaderError extends Error {
   constructor(message, userMessage) { super(message); this.userMessage = userMessage; }
@@ -67,7 +68,7 @@ export async function readRecipe(env, slices) {
       max_tokens: 4096,
       system: SYSTEM,
       tools: [TOOL],
-      tool_choice: { type: 'tool', name: 'save_recipe' },
+      tool_choice: { type: 'auto' }, // newer models reject a forced tool choice; the prompt requires the call
       messages: [{ role: 'user', content }],
     }),
   });
@@ -78,7 +79,7 @@ export async function readRecipe(env, slices) {
   }
   const data = await res.json();
   const use = data.content?.find((b) => b.type === 'tool_use');
-  if (!use) throw new ReaderError('no tool_use in response');
+  if (!use) throw new ReaderError(`model did not call save_recipe (stop_reason: ${data.stop_reason})`);
   return use.input;
 }
 
