@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, ReaderError } from './reader.js';
+import { cleanTags, COURSES } from '../public/tags.js';
+
+const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
 const CHUNK = 1_000_000; // SQLite rows are limited to 2 MB; keep images in 1 MB pieces.
 const json = (data, status = 200) => Response.json(data, { status });
@@ -16,11 +19,17 @@ export class Box extends DurableObject {
       CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, created_at INTEGER, status TEXT, error TEXT, hash TEXT, data TEXT DEFAULT '{}');
       CREATE TABLE IF NOT EXISTS images (id TEXT, kind TEXT, part INTEGER, bytes BLOB, PRIMARY KEY (id, kind, part));
       CREATE INDEX IF NOT EXISTS recipes_hash ON recipes(hash);`);
+    // Recipes read before tags existed get read once more, automatically.
+    let stale = false;
+    for (const r of this.all()) {
+      if (r.status === 'ready' && (r.v || 1) < SCHEMA) { this.patch(r.id, { status: 'pending', error: null }); stale = true; }
+    }
+    if (stale) ctx.blockConcurrencyWhile(() => this.kick());
   }
 
   // ---------- storage helpers ----------
   rec(row) {
-    return row && { ...JSON.parse(row.data), id: row.id, createdAt: row.created_at, status: row.status, error: row.error };
+    return row && { diet: [], occasions: [], ...JSON.parse(row.data), id: row.id, createdAt: row.created_at, status: row.status, error: row.error };
   }
   get(id) {
     return this.rec(this.sql.exec('SELECT * FROM recipes WHERE id = ?', id).toArray()[0]);
@@ -53,7 +62,7 @@ export class Box extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry)?$/.exec(path);
+    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made)?$/.exec(path);
 
     if (m && !m[1] && request.method === 'GET') return json(this.all().map(summary));
     if (m && !m[1] && request.method === 'POST') return this.upload(request);
@@ -61,11 +70,28 @@ export class Box extends DurableObject {
       const r = this.get(m[1]);
       return r ? json(r) : json({ error: 'not found' }, 404);
     }
-    if (m?.[1] && m[2] && request.method === 'POST') {
+    if (m?.[1] && m[2] === '/retry' && request.method === 'POST') {
       if (!this.get(m[1])) return json({ error: 'not found' }, 404);
       this.patch(m[1], { status: 'pending', error: null });
       await this.kick();
       return json({ ok: true });
+    }
+    if (m?.[1] && m[2] === '/made' && request.method === 'POST') {
+      const r = this.get(m[1]);
+      if (!r) return json({ error: 'not found' }, 404);
+      const { made } = await request.json().catch(() => ({ made: true }));
+      this.patch(m[1], { madeAt: made === false ? null : Date.now() });
+      return json({ ok: true, madeAt: this.get(m[1]).madeAt });
+    }
+    if (m?.[1] && !m[2] && request.method === 'PATCH') {
+      const r = this.get(m[1]);
+      if (!r) return json({ error: 'not found' }, 404);
+      const body = await request.json().catch(() => ({}));
+      if ('course' in body && !COURSES.includes(body.course)) return json({ error: 'unknown course' }, 400);
+      const t = cleanTags({ ...r, ...body });
+      // Only the fields a person may change; everything else the reader owns.
+      this.patch(m[1], { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
+      return json(this.get(m[1]));
     }
     if (m?.[1] && !m[2] && request.method === 'DELETE') {
       this.sql.exec('DELETE FROM recipes WHERE id = ?', m[1]);
@@ -130,6 +156,15 @@ export class Box extends DurableObject {
     }
   }
 
+  // Fresh tags from the reader, unless a person has already fixed them by hand.
+  tagsFor(id, r) {
+    const t = cleanTags(r);
+    const cur = this.get(id);
+    return cur?.tagsEdited
+      ? { main: t.main, totalMinutes: t.totalMinutes }
+      : { course: t.course, main: t.main, totalMinutes: t.totalMinutes, diet: t.diet, occasions: t.occasions };
+  }
+
   async read(id) {
     try {
       const full = this.getImage(id, 'full');
@@ -153,6 +188,8 @@ export class Box extends DurableObject {
         notes: r.notes || '',
         source: r.source || '',
         incomplete: !!r.incomplete,
+        v: SCHEMA,
+        ...this.tagsFor(id, r),
       });
     } catch (e) {
       console.error('read failed', id, e?.message || e);
@@ -166,7 +203,9 @@ export class Box extends DurableObject {
 }
 
 const summary = (r) => ({
-  id: r.id, status: r.status, error: r.error, detail: r.detail, title: r.title, description: r.description, servings: r.servings,
-  time: [r.prepTime && `Prep ${r.prepTime}`, r.cookTime && `Cook ${r.cookTime}`].filter(Boolean).join(' · '),
-  createdAt: r.createdAt,
+  id: r.id, status: r.status, error: r.error, detail: r.detail, createdAt: r.createdAt,
+  title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
+  course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
+  diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null,
+  ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });

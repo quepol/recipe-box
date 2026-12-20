@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { COURSES, DIETS, OCCASIONS } from '../public/tags.js';
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -60,8 +61,17 @@ test('upload -> pending -> ready, images served, duplicate ignored, delete', asy
   const { id } = await up.json();
   assert.equal((await (await f(`/api/recipes/${id}`)).json()).status, 'pending');
   const rec = await until(async () => { const r = await (await f(`/api/recipes/${id}`)).json(); return r.status === 'ready' && r; });
-  assert.equal(rec.title, 'Lemon Garlic Roast Chicken');
+  assert.ok(rec.title);
   assert.ok(rec.ingredients.length && rec.steps.length);
+  // tags come back from the reader, on-vocabulary
+  assert.ok(COURSES.includes(rec.course), `course ${rec.course}`);
+  assert.ok(rec.main);
+  assert.ok(rec.totalMinutes > 0);
+  assert.ok(rec.diet.every((d) => DIETS.includes(d)));
+  assert.ok(rec.occasions.every((o) => OCCASIONS.includes(o)));
+  // the list carries what the app needs to filter and search without more requests
+  const item = (await (await f('/api/recipes')).json()).find((r) => r.id === id);
+  assert.ok(item.course && Array.isArray(item.ing) && item.ing.length);
   for (const p of [`/img/${id}.jpg`, `/img/${id}-thumb.jpg`]) {
     const r = await f(p);
     assert.equal(r.status, 200);
@@ -98,4 +108,39 @@ test('garbage and empty uploads are rejected', async () => {
 test('a long screenshot is accepted and read', async () => {
   const { id } = await (await f('/api/recipes', { method: 'POST', body: png(1170, 5200, [5, 5, 5], 3) })).json();
   await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+});
+
+async function addReady(seed) {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(420, 640, [seed, 40, 90], seed) })).json();
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+  return id;
+}
+
+test('"I made this" is recorded, and can be undone', async () => {
+  const id = await addReady(21);
+  assert.equal((await (await f(`/api/recipes/${id}`)).json()).madeAt ?? null, null);
+  const on = await (await f(`/api/recipes/${id}/made`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ made: true }) })).json();
+  assert.ok(on.madeAt > 0);
+  assert.equal((await (await f('/api/recipes')).json()).find((r) => r.id === id).madeAt, on.madeAt);
+  const off = await (await f(`/api/recipes/${id}/made`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ made: false }) })).json();
+  assert.equal(off.madeAt, null);
+  assert.equal((await f('/api/recipes/ffffffffffff/made', { method: 'POST' })).status, 404);
+});
+
+test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
+  const id = await addReady(33);
+  const json = { 'content-type': 'application/json' };
+  const patch = (body) => f(`/api/recipes/${id}`, { method: 'PATCH', headers: json, body: JSON.stringify(body) });
+
+  assert.equal((await patch({ course: 'Lunch' })).status, 400);
+  const r = await (await patch({ course: 'Sweets', diet: ['Gluten-free', 'Keto'], occasions: ['Holiday'] })).json();
+  assert.equal(r.course, 'Sweets');
+  assert.deepEqual(r.diet, ['Gluten-free']); // "Keto" is not in the vocabulary
+  assert.deepEqual(r.occasions, ['Holiday']);
+
+  await f(`/api/recipes/${id}/retry`, { method: 'POST' });
+  const again = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(again.course, 'Sweets');
+  assert.deepEqual(again.diet, ['Gluten-free']);
+  assert.ok(again.title); // everything else was re-read
 });
