@@ -1,0 +1,21 @@
+{
+  "name": "recipe-box",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Screenshot a recipe, get it in the recipe box.",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "MOCK_AI=1 APP_KEY=dev DATA_DIR=./data-dev node server/index.js",
+    "test": "node --test test/flow.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "express": "^4.21.0",
+    "multer": "^2.5.0",
+    "sharp": "^0.35.0"
+  }
+}
