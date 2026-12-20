@@ -1,0 +1,4 @@
+MOCK_AI=1
+APP_KEY=devkey123456789
+# For real reading instead of the fake one: delete MOCK_AI and add
+# ANTHROPIC_API_KEY=sk-ant-...

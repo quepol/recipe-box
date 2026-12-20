@@ -1,6 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk';
-
-const MODEL = process.env.RECIPE_MODEL || 'claude-sonnet-5-5';
+// Turns screenshot slices into a structured recipe with Claude.
+const MODEL_DEFAULT = 'claude-sonnet-5-5';
 
 const TOOL = {
   name: 'save_recipe',
@@ -8,14 +7,8 @@ const TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      is_recipe: {
-        type: 'boolean',
-        description: 'False if the image does not contain a recipe (or enough of one to cook from).',
-      },
-      problem: {
-        type: 'string',
-        description: 'If is_recipe is false, one short plain-English sentence on what the image shows instead.',
-      },
+      is_recipe: { type: 'boolean', description: 'False if the image does not contain a recipe (or enough of one to cook from).' },
+      problem: { type: 'string', description: 'If is_recipe is false, one short plain-English sentence on what the image shows instead.' },
       title: { type: 'string' },
       description: { type: 'string', description: 'One short sentence, only if the screenshot gives one. Otherwise empty.' },
       servings: { type: 'string', description: 'e.g. "4" or "12 muffins". Empty if not shown.' },
@@ -36,10 +29,7 @@ const TOOL = {
       steps: { type: 'array', items: { type: 'string' }, description: 'Method steps in order, without step numbers.' },
       notes: { type: 'string', description: 'Tips, storage notes, substitutions from the screenshot. Empty if none.' },
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
-      incomplete: {
-        type: 'boolean',
-        description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).',
-      },
+      incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
     },
     required: ['is_recipe', 'title', 'ingredients', 'steps'],
   },
@@ -54,37 +44,46 @@ The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages a
 - Split a paragraph of instructions into separate steps when natural.
 - If it is not a recipe, set is_recipe to false and say what it is.`;
 
-export function createExtractor() {
-  if (process.env.MOCK_AI) return mockExtract;
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.warn('ANTHROPIC_API_KEY is not set: uploads will fail until it is.');
-  }
-  const client = new Anthropic();
+export class ReaderError extends Error {
+  constructor(message, userMessage) { super(message); this.userMessage = userMessage; }
+}
 
-  return async function extract(slices) {
-    const content = [
-      ...slices.map((buf) => ({
-        type: 'image',
-        source: { type: 'base64', media_type: 'image/jpeg', data: buf.toString('base64') },
-      })),
-      { type: 'text', text: 'Read the recipe in this screenshot and save it.' },
-    ];
-    const res = await client.messages.create({
-      model: MODEL,
+export async function readRecipe(env, slices) {
+  if (env.MOCK_AI) return mock();
+  if (!env.ANTHROPIC_API_KEY) throw new ReaderError('ANTHROPIC_API_KEY not set', 'The recipe reader is not set up yet.');
+
+  const content = [
+    ...slices.map((buf) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(buf).toString('base64') },
+    })),
+    { type: 'text', text: 'Read the recipe in this screenshot and save it.' },
+  ];
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: env.RECIPE_MODEL || MODEL_DEFAULT,
       max_tokens: 4096,
       system: SYSTEM,
       tools: [TOOL],
       tool_choice: { type: 'tool', name: 'save_recipe' },
       messages: [{ role: 'user', content }],
-    });
-    const use = res.content.find((b) => b.type === 'tool_use');
-    if (!use) throw new Error('No recipe came back from the reader.');
-    return use.input;
-  };
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const friendly = res.status === 401 || res.status === 403 ? 'The recipe reader has a key problem. Tell Hillary.' : undefined;
+    throw new ReaderError(`Anthropic ${res.status}: ${body.slice(0, 300)}`, friendly);
+  }
+  const data = await res.json();
+  const use = data.content?.find((b) => b.type === 'tool_use');
+  if (!use) throw new ReaderError('no tool_use in response');
+  return use.input;
 }
 
-// For local development and tests, with no API key.
-async function mockExtract() {
+// Local development / tests with no API key (MOCK_AI=1).
+async function mock() {
   await new Promise((r) => setTimeout(r, 1200));
   return {
     is_recipe: true,

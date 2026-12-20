@@ -3,19 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Screenshot a recipe, get it in the recipe box.",
+  "description": "Screenshot a recipe, get it in the recipe box. Runs on Cloudflare Workers.",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "MOCK_AI=1 APP_KEY=dev DATA_DIR=./data-dev node server/index.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "test": "node --test test/flow.test.js"
   },
-  "engines": {
-    "node": ">=20"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
-    "express": "^4.21.0",
-    "multer": "^2.5.0",
-    "sharp": "^0.35.0"
+  "devDependencies": {
+    "wrangler": "^4.176.0"
   }
 }
