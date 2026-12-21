@@ -43,3 +43,12 @@ export function ago(ms, now = Date.now()) {
   if (days < 60) return `${Math.round(days / 7)} weeks ago`;
   return `${Math.round(days / 30)} months ago`;
 }
+
+// The reader used to tack notes onto titles, e.g. "Yeast Dough (title not shown)".
+// Strip a trailing bracket only when it is that kind of note; "(Fake Donuts)" and
+// "(60 Calories)" are part of the name and stay.
+const NOTE = /\s*\((?=[^)]*\b(?:title|cut[- ]?off|partial|not shown|missing|incomplete|ingredient list|truncated|cropped|screenshot|unclear)\b)[^)]*\)\s*$/i;
+export function tidyTitle(title) {
+  const t = String(title ?? '').replace(NOTE, '').replace(/\s+/g, ' ').trim();
+  return t || 'Untitled recipe';
+}

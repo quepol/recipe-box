@@ -86,3 +86,5 @@ Recipes read before tags existed are re-read once, automatically, the first time
 - A recipe that spans two separate screenshots is currently two recipes. A "combine" action would fix it.
 - Editing a recipe's *text* in-app (today: Try again, or delete). Tags can already be edited.
 - A shopping list, and a photo of the finished dish.
+
+Titles: the reader is told to give only the dish's name (no "(title not shown)" notes). Any such notes already stored are stripped automatically when the app starts; titles a person edited are never touched (`tidyTitle` in `public/tags.js`).

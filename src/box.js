@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, ReaderError } from './reader.js';
-import { cleanTags, COURSES } from '../public/tags.js';
+import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
@@ -24,6 +24,10 @@ export class Box extends DurableObject {
     let stale = false;
     for (const r of this.all()) {
       if (r.status === 'ready' && (r.v || 1) < SCHEMA) { this.patch(r.id, { status: 'pending', error: null }); stale = true; }
+    }
+    // Tidy notes the reader once added to titles ("(title not shown)"); her own edits are left alone.
+    for (const r of this.all()) {
+      if (r.status === 'ready' && !r.titleEdited && r.title && tidyTitle(r.title) !== r.title) this.patch(r.id, { title: tidyTitle(r.title) });
     }
     if (stale) ctx.blockConcurrencyWhile(() => this.kick());
   }
@@ -206,7 +210,7 @@ export class Box extends DurableObject {
         status: 'ready',
         error: null,
         detail: '',
-        title: this.get(id)?.titleEdited ? this.get(id).title : (r.title || 'Untitled recipe').trim(),
+        title: this.get(id)?.titleEdited ? this.get(id).title : tidyTitle(r.title),
         description: r.description || '',
         servings: r.servings || '',
         prepTime: r.prep_time || '',
