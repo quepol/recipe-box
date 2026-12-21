@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, readRecipeFromText, ReaderError } from './reader.js';
-import { cleanUrl, fetchPage, pageToRecipeText, fetchImage, sniffShared, LinkError } from './link.js';
+import { cleanUrl, fetchPage, pageToRecipeText, pageAddress, fetchImage, sniffShared, LinkError } from './link.js';
 import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
@@ -217,6 +217,21 @@ export class Box extends DurableObject {
   // recommended; a multipart form (Shortcuts' "Form" mode) works too. Several
   // files in one multipart form are the pages of ONE recipe (e.g. ingredients
   // in one screenshot, method in the next), up to MAX_PAGES.
+  // Safari shared the page itself. Keep the recipe text from it; nothing is fetched.
+  async addPage(html) {
+    const url = pageAddress(html);
+    const page = pageToRecipeText(html, url || 'https://shared.invalid/');
+    if (page.text.length < 150) return this.notAPicture('a web page with no recipe text on it');
+    const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url ? 'url:' + url : 'page:' + page.text)));
+    const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
+    if (dupe) return json({ id: dupe.id, duplicate: true });
+    const id = hex(crypto.getRandomValues(new Uint8Array(6)));
+    this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
+    this.patch(id, { url: url || undefined, pageText: page.text, pageImage: page.image || '', pages: 0 });
+    await this.kick();
+    return json({ id }, 201);
+  }
+
   notAPicture(what) {
     console.error('shared item was neither a picture nor a link:', what);
     return json({ error: `That doesn't look like a picture or a link. (Received ${what}.)` }, 400);
@@ -233,6 +248,7 @@ export class Box extends DurableObject {
         if (!files.length) { const t = values.find((v) => typeof v === 'string' && /https?:\/\//i.test(v)); if (t) return this.addLink(request, t); }
         // A file that is really a link in disguise (a saved-link file, for example).
         const odd = files.length === 1 ? sniffShared(files[0]) : { image: true };
+        if (odd?.page) return this.addPage(odd.page);
         if (odd?.link) return this.addLink(request, odd.link);
         if (odd?.unknown && files[0].length >= 100) return this.notAPicture(odd.unknown);
       } else {
@@ -240,6 +256,7 @@ export class Box extends DurableObject {
         // Anything that is not a picture but carries a web address is a shared link.
         if (bytes.length > 0) {
           const kind = sniffShared(bytes);
+          if (kind?.page) return this.addPage(kind.page);
           if (kind?.link) return this.addLink(request, kind.link);
           if (kind?.unknown && bytes.length >= 100) return this.notAPicture(kind.unknown);
         }
@@ -322,15 +339,16 @@ export class Box extends DurableObject {
   }
 
   async readLink(id, cur) {
-    const { html, url } = await fetchPage(this.env, cur.url);
-    const page = pageToRecipeText(html, url);
+    let page;
+    if (cur.pageText) page = { text: cur.pageText, image: cur.pageImage }; // Safari already gave us the page
+    else { const got = await fetchPage(this.env, cur.url); page = pageToRecipeText(got.html, got.url); }
     if (page.text.length < 150) throw new LinkError("I couldn't find a recipe on that page. Take a screenshot instead.", 'page text too short');
-    const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url });
+    const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url || 'shared from Safari' });
     if (!r.is_recipe) {
       return this.patch(id, { status: 'failed', error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
     }
-    const host = new URL(cur.url).hostname.replace(/^(www|m)\./, '');
-    await this.save(id, r, { source: r.source || host });
+    const host = cur.url ? new URL(cur.url).hostname.replace(/^(www|m)\./, '') : '';
+    await this.save(id, r, { source: r.source || host, pageText: undefined, pageImage: undefined });
     // The page's photo, if it has one and we haven't kept one already. Never fails the recipe.
     if (!this.getImage(id, 'thumb')) {
       const bytes = await fetchImage(this.env, page.image);
@@ -347,7 +365,7 @@ export class Box extends DurableObject {
   async read(id) {
     try {
       const cur = this.get(id);
-      if (cur?.url) return await this.readLink(id, cur);
+      if (cur?.url || cur?.pageText) return await this.readLink(id, cur);
       const pages = cur?.pages || 1;
       const slices = [];
       for (let i = 0; i < pages; i++) {
