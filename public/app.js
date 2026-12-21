@@ -78,6 +78,7 @@ const ICONS = {
   leaf: '<path d="M6 26C6 12 14 6 26 6c0 12-6 20-20 20zM6 26l12-12"/>',
   pot: '<path d="M5 14h22v6a8 8 0 0 1-8 8h-6a8 8 0 0 1-8-8zM3 14h26M12 9c0-2 2-2 2-4M19 9c0-2 2-2 2-4"/>',
   plate: '<circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="5"/>',
+  noodles: '<path d="M4 17h24a12 12 0 0 1-24 0zM8 12c2-3 3 3 5 0s3 3 5 0 3 3 5 0M24 12l3-6"/>',
   bars: '<rect x="5" y="9" width="22" height="14" rx="2"/><path d="M13 9v14M20 9v14M5 16h22"/>',
   cake: '<path d="M4 25h24M6 25v-8h20v8M6 17c0-4 4-6 10-6s10 2 10 6M16 11V5"/>',
   cupcake: '<path d="M8 16h16l-2 11H10zM8 16a8 6 0 0 1 16 0M16 6v4"/>',
