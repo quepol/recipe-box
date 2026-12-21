@@ -146,6 +146,15 @@ test('"I made this" is recorded, and can be undone', async () => {
   assert.equal((await f('/api/recipes/ffffffffffff/made', { method: 'POST' })).status, 404);
 });
 
+test('favourites can be set and undone', async () => {
+  const id = await addReady(61);
+  const post = (fav) => f(`/api/recipes/${id}/fav`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fav }) }).then((r) => r.json());
+  assert.ok((await post(true)).favAt > 0);
+  assert.ok((await (await f('/api/recipes')).json()).find((r) => r.id === id).favAt > 0);
+  assert.equal((await post(false)).favAt, null);
+  assert.equal((await f('/api/recipes/ffffffffffff/fav', { method: 'POST', body: '{}' })).status, 404);
+});
+
 test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
   const id = await addReady(33);
   const json = { 'content-type': 'application/json' };
