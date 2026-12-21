@@ -10,7 +10,7 @@ const TOOL = {
     properties: {
       is_recipe: { type: 'boolean', description: 'False if the image does not contain a recipe (or enough of one to cook from).' },
       problem: { type: 'string', description: 'If is_recipe is false, one short plain-English sentence on what the image shows instead.' },
-      title: { type: 'string' },
+      title: { type: 'string', description: 'Just the recipe\'s name, nothing else: no notes or brackets about the screenshot. If no title is visible, name the dish yourself in a few plain words (for example "Lemon Cottage Cheese Cream").' },
       description: { type: 'string', description: 'One short sentence, only if the screenshot gives one. Otherwise empty.' },
       servings: { type: 'string', description: 'e.g. "4" or "12 muffins". Empty if not shown.' },
       prep_time: { type: 'string', description: 'e.g. "15 min". Empty if not shown.' },
@@ -53,6 +53,7 @@ const SYSTEM = `You turn screenshots of recipes into clean recipe cards for a ho
 The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages and apps. They may be long, cropped, or have captions, buttons and comments around the recipe.
 - Transcribe faithfully. Never invent quantities, ingredients, temperatures or steps that are not in the image.
 - If several images are given they are ONE recipe. They may be consecutive slices of one long screenshot (with a little overlap), or separate screenshots in any order, such as the ingredients in one and the method in another. Merge them into one recipe in sensible order and do not repeat overlapping text.
+- The title is only the dish's name. Never add notes about the screenshot to it, such as "(title not shown)" or "(partial recipe)". If the title is missing, name the dish yourself. If part of the recipe is cut off, say so with the incomplete flag instead.
 - Ignore ads, likes, comments, navigation and app chrome.
 - Keep the author's units. Tidy obvious typos and line-wrap damage. Put the quantity first in each ingredient.
 - Split a paragraph of instructions into separate steps when natural.
