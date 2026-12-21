@@ -151,7 +151,7 @@ async function showHome() {
     <div id="status" style="display:flex;flex-direction:column;gap:.7rem"></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
-    ${inCatView ? '' : '<footer class="foot"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></footer>'}`;
+    ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
   if ($('back')) $('back').onclick = () => (location.hash = '');
