@@ -126,7 +126,7 @@ test('2 or 3 screenshots in one request become one recipe with every page kept',
   // same pair again (even in another order) is a duplicate, not a second recipe
   const fd = new FormData(); [32, 31].forEach((n) => fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`));
   const again = await (await f('/api/recipes', { method: 'POST', body: fd })).json();
-  assert.deepEqual(again, { id, duplicate: true });
+  assert.equal(again.id, id); assert.equal(again.duplicate, true); assert.match(again.message, /already in your box/);
 });
 
 async function addReady(seed) {
@@ -234,7 +234,7 @@ test('a recipe link becomes a recipe; tracking junk is ignored; the same page is
   assert.deepEqual(r.steps, ['Whisk everything.', 'Fry in butter until golden.']);
   assert.equal(r.course, 'Breakfast');
   const again = await (await post('https://recipes.test/pancakes?fbclid=abc#x')).json();
-  assert.deepEqual(again, { id, duplicate: true });
+  assert.equal(again.id, id); assert.equal(again.duplicate, true); assert.match(again.message, /already in your box/);
 });
 
 test('the Shortcut can share a link the same way it shares a screenshot', async () => {
@@ -264,7 +264,7 @@ test('a link wrapped in a file by the Shortcut is still read as a link; unknown 
   assert.equal((await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; })).url, 'https://recipes.test/wrapped');
   const fd = new FormData(); fd.append('file', new Blob([webloc]), 'Recipe.webloc');
   const viaForm = await f('/api/recipes', { method: 'POST', body: fd });
-  assert.deepEqual(await viaForm.json(), { id, duplicate: true });   // same page, same recipe
+  assert.deepEqual({ ...(await viaForm.json()), message: 0 }, { id, duplicate: true, message: 0 });   // same page, same recipe
   const odd = await f('/api/recipes', { method: 'POST', body: Buffer.from('%PDF-1.4 ' + 'x'.repeat(300)) });
   assert.equal(odd.status, 400);
   assert.match((await odd.json()).error, /picture or a link.*Received.*PDF/);
@@ -283,7 +283,19 @@ test('Safari sharing the page itself (not the address) still makes a recipe, fro
   assert.equal(r.source, 'recipes.test');
   assert.ok(!('pageText' in r), 'the stored page text is dropped once read');
   assert.deepEqual(r.steps, ['Press the tofu for 15 minutes.', 'Bake with the sauce until golden and sticky.']);
-  assert.deepEqual(await (await f('/api/recipes', { method: 'POST', body: archive })).json(), { id, duplicate: true });
+  const twice = await (await f('/api/recipes', { method: 'POST', body: archive })).json();
+  assert.equal(twice.id, id); assert.equal(twice.duplicate, true);
+  const listed = (await (await f('/api/recipes')).json()).find((x) => x.id === id);
+  assert.ok(listed.resharedAt >= listed.createdAt, 'sharing it again marks it so the app can show it at the top');
+});
+
+test('errors and "already have it" both carry a message the Shortcut can show', async () => {
+  const bad = await f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://www.tiktok.com/@a/video/1' }) });
+  const b = await bad.json();
+  assert.equal(b.message, b.error);
+  const ok = await (await f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://recipes.test/pancakes' }) })).json();
+  assert.equal(ok.duplicate, true);
+  assert.equal(ok.message, 'That one is already in your box.');
 });
 
 test('links she cannot use are refused or fail with a plain message', async () => {
