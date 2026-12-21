@@ -256,6 +256,20 @@ test('the Shortcut can share a link the same way it shares a screenshot', async 
   assert.equal(pic.status, 201);
 });
 
+test('a link wrapped in a file by the Shortcut is still read as a link; unknown files say what arrived', async () => {
+  const webloc = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>URL</key><string>https://recipes.test/wrapped</string></dict></plist>`;
+  const a = await f('/api/recipes', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: Buffer.from(webloc) });
+  assert.equal(a.status, 201);
+  const { id } = await a.json();
+  assert.equal((await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; })).url, 'https://recipes.test/wrapped');
+  const fd = new FormData(); fd.append('file', new Blob([webloc]), 'Recipe.webloc');
+  const viaForm = await f('/api/recipes', { method: 'POST', body: fd });
+  assert.deepEqual(await viaForm.json(), { id, duplicate: true });   // same page, same recipe
+  const odd = await f('/api/recipes', { method: 'POST', body: Buffer.from('%PDF-1.4 ' + 'x'.repeat(300)) });
+  assert.equal(odd.status, 400);
+  assert.match((await odd.json()).error, /picture or a link.*Received.*PDF/);
+});
+
 test('links she cannot use are refused or fail with a plain message', async () => {
   const post = (url) => f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
   const social = await post('https://www.instagram.com/reel/xyz');
