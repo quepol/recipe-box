@@ -601,7 +601,7 @@ function notice(msg) {
   const n = el(`<button class="notice" role="status">${esc(msg)}<small>Tap to close</small></button>`);
   const done = () => n.remove();
   n.onclick = done;
-  document.body.append(n); setTimeout(done, 6000);
+  document.body.append(n); setTimeout(done, 5000);
 }
 
 function toast(msg) {
