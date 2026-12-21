@@ -12,7 +12,10 @@ const TRACKING = /^(utm_|fbclid|gclid|igshid|mc_|ref$|ref_|share)/i;
 
 // Returns a clean https URL, or throws LinkError with something she can act on.
 export function cleanUrl(input) {
-  let s = String(input || '').trim().split(/\s+/)[0] || '';
+  // Shared text often has words around the link ("Great pasta https://…"): take the link itself.
+  const text = String(input || '');
+  let s = /https?:\/\/[^\s<>"']+/i.exec(text)?.[0] || text.trim().split(/\s+/)[0] || '';
+  s = s.replace(/[.,;:!?)\]]+$/, '');
   if (!s) throw new LinkError('Paste a link to a recipe page.');
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
   let u;

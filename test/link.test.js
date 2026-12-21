@@ -10,6 +10,12 @@ test('links are tidied: scheme added, tracking removed, fragment dropped', () =>
   assert.equal(cleanUrl('http://example.com/r'), 'http://example.com/r');
 });
 
+test('a link is found inside shared text', () => {
+  assert.equal(cleanUrl('Great pasta! https://example.com/pasta?utm_medium=share, so good'), 'https://example.com/pasta');
+  assert.equal(cleanUrl('Pasta\nhttps://example.com/pasta).'), 'https://example.com/pasta');
+  throwsMsg(() => cleanUrl('look at this https://www.instagram.com/reel/abc'), /screenshot/);
+});
+
 test('social apps and nonsense are refused with something she can act on', () => {
   for (const u of ['https://www.instagram.com/reel/abc', 'https://vm.tiktok.com/xyz', 'https://m.facebook.com/x', 'https://youtu.be/1', 'https://pin.it/abc']) throwsMsg(() => cleanUrl(u), /screenshot/);
   assert.equal(SOCIAL_MESSAGE.includes('Instagram'), true);

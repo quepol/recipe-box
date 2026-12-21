@@ -237,6 +237,25 @@ test('a recipe link becomes a recipe; tracking junk is ignored; the same page is
   assert.deepEqual(again, { id, duplicate: true });
 });
 
+test('the Shortcut can share a link the same way it shares a screenshot', async () => {
+  // 1. the link as a small plain-text body to the screenshot address
+  const a = await f('/api/recipes', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'Lemon pancakes https://recipes.test/shared-one?utm_source=share' });
+  assert.equal(a.status, 201);
+  const { id } = await a.json();
+  const r = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(r.url, 'https://recipes.test/shared-one');
+  // 2. the link in a form field, with no picture
+  const fd = new FormData(); fd.append('text', 'https://recipes.test/shared-two');
+  assert.equal((await f('/api/recipes', { method: 'POST', body: fd })).status, 201);
+  // 3. an app link is refused with a message the Shortcut can show
+  const bad = await f('/api/recipes', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'https://www.tiktok.com/@x/video/1' });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /screenshot/);
+  // 4. and a picture still goes the picture way
+  const pic = await f('/api/recipes', { method: 'POST', body: png(420, 640, [7, 7, 7], 77) });
+  assert.equal(pic.status, 201);
+});
+
 test('links she cannot use are refused or fail with a plain message', async () => {
   const post = (url) => f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
   const social = await post('https://www.instagram.com/reel/xyz');
