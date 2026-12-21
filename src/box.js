@@ -362,7 +362,7 @@ export class Box extends DurableObject {
       this.patch(id, {
         status: 'failed',
         error: (e instanceof ReaderError || e instanceof LinkError) && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again.",
-        detail: String(e?.message || e).slice(0, 300), // technical reason, shown small on the card
+        detail: `${this.get(id)?.url ? `Tried ${this.get(id).url} · ` : ''}${String(e?.message || e)}`.slice(0, 400), // technical reason, shown small on the card
       });
     }
   }
