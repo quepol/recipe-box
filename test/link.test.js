@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, duration, pageToRecipeText, decode, sniffShared, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
+import { cleanUrl, duration, pageToRecipeText, pageAddress, decode, sniffShared, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
 
 const throwsMsg = (fn, re) => assert.throws(fn, (e) => e instanceof LinkError && re.test(e.userMessage));
 
@@ -96,4 +96,17 @@ test('a link inside a binary plist is cut at its stored length, not at the next 
   assert.deepEqual(sniffShared(Uint8Array.from(plist)), { link: url });
   const short = Buffer.concat([Buffer.from('bplist00', 'latin1'), Buffer.from([0x5e]), Buffer.from('http://a.co/x1', 'latin1'), Buffer.from('QRS', 'latin1')]);
   assert.deepEqual(sniffShared(Uint8Array.from(short)), { link: 'http://a.co/x1' });
+});
+
+const PAGE = `<!doctype html><html><head><link rel="canonical" href="https://www.connoisseurusveg.com/teriyaki-tofu/"><script src="https://api.recipeyield.io/widget.js"></script>
+<script type="application/ld+json">{"@type":"Recipe","name":"Teriyaki Tofu","recipeIngredient":["1 block tofu","1/4 cup teriyaki sauce"],"recipeInstructions":"Press the tofu.\\nBake it with the sauce until golden and sticky."}</script></head><body><p>Hello</p></body></html>`;
+
+test('a shared web page (saved-page file or plain HTML) is used as the page, not mistaken for a link', () => {
+  const wrapped = Uint8Array.from(Buffer.concat([Buffer.from('bplist00\xd1\x01\x02WebMainResource', 'latin1'), Buffer.from(PAGE), Buffer.from('\x08\x0bhttps://api.recipeyield.io/', 'latin1')]));
+  const a = sniffShared(wrapped);
+  assert.ok(a.page && a.page.includes('Teriyaki Tofu'));
+  assert.ok(sniffShared(Uint8Array.from(Buffer.from(PAGE))).page);
+  assert.equal(pageAddress(PAGE), 'https://www.connoisseurusveg.com/teriyaki-tofu/');
+  assert.equal(pageAddress('<html></html>'), '');
+  assert.equal(pageToRecipeText(a.page, 'https://www.connoisseurusveg.com/teriyaki-tofu/').structured, true);
 });

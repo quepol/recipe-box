@@ -65,6 +65,8 @@ The server treats a short piece of text containing a web address, sent to the sa
 2. Nothing else has to change: the **Get Contents of URL** step already sends **Shortcut Input** as the body.
 3. Optional, so it doesn't say "Added ✓" when a link was refused (Instagram, TikTok and Facebook can't be read): after Get Contents of URL add **Get Dictionary Value** (key `error`, from the previous result), then **If** it has any value → **Show Notification** with that value; **Otherwise** → **Show Notification** "Added to Recipe Box ✓".
 
+Safari may send the page itself instead of its address (a saved-page file). That is fine: the server reads the recipe straight from the page content, with no fetch, so it also works for sites that block the server. Recipes added this way keep the page's canonical address when it has one.
+
 If a shared link does not arrive, replace the body with a **Form**: one **Text** field named `text` whose value is **Shortcut Input**. The server reads a link from any text field.
 
 ## Free-plan notes (read if something fails)

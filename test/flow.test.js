@@ -270,6 +270,22 @@ test('a link wrapped in a file by the Shortcut is still read as a link; unknown 
   assert.match((await odd.json()).error, /picture or a link.*Received.*PDF/);
 });
 
+test('Safari sharing the page itself (not the address) still makes a recipe, from the page content', async () => {
+  const page = `<!doctype html><html><head><link rel="canonical" href="https://www.recipes.test/teriyaki-tofu/?utm_source=x"><script src="https://api.recipeyield.io/w.js"></script>
+    <script type="application/ld+json">{"@type":"Recipe","name":"Teriyaki Tofu","recipeIngredient":["1 block tofu","1/4 cup teriyaki sauce","1 tbsp cornstarch"],"recipeInstructions":"Press the tofu for 15 minutes.\\nBake with the sauce until golden and sticky."}</script></head><body></body></html>`;
+  const archive = Buffer.concat([Buffer.from('bplist00\xd1\x01\x02WebMainResource', 'latin1'), Buffer.from(page), Buffer.from('\x08\x0bhttps://api.recipeyield.io/', 'latin1')]);
+  const a = await f('/api/recipes', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: archive });
+  assert.equal(a.status, 201);
+  const { id } = await a.json();
+  const r = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(r.title, 'Teriyaki Tofu');
+  assert.equal(r.url, 'https://www.recipes.test/teriyaki-tofu/');
+  assert.equal(r.source, 'recipes.test');
+  assert.ok(!('pageText' in r), 'the stored page text is dropped once read');
+  assert.deepEqual(r.steps, ['Press the tofu for 15 minutes.', 'Bake with the sauce until golden and sticky.']);
+  assert.deepEqual(await (await f('/api/recipes', { method: 'POST', body: archive })).json(), { id, duplicate: true });
+});
+
 test('links she cannot use are refused or fail with a plain message', async () => {
   const post = (url) => f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
   const social = await post('https://www.instagram.com/reel/xyz');

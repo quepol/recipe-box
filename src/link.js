@@ -191,11 +191,14 @@ const isImage = (b) =>
   (b[0] === 0x42 && b[1] === 0x4d);                                    // BMP
 const NOT_A_PAGE = /apple\.com\/DTDs|w3\.org|schemas\.|ns\.adobe\.com/i;
 
-// { image: true }, or { link: 'https://…' } when the bytes carry a web address, or { unknown: 'short description' }.
+// { image: true }, { page: html }, or { link: 'https://…' } when the bytes carry a web address, or { unknown: 'short description' }.
 export function sniffShared(bytes) {
   if (isImage(bytes)) return { image: true };
   const head = bytes.subarray(0, 65536);
   if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) return { unknown: `a PDF, ${Math.ceil(bytes.length / 1024)} KB` };
+  // Safari shares the whole page (a saved-page file, or HTML): the recipe is in there, no need to fetch it again.
+  const asText = new TextDecoder('utf-8').decode(bytes.length > 12_000_000 ? bytes.subarray(0, 12_000_000) : bytes);
+  if (/<html[\s>]|<!doctype html|application\/ld\+json|WebMainResource/i.test(asText)) return { page: asText };
   let text = '';
   for (const c of head) text += String.fromCharCode(c);
   const binaryPlist = text.startsWith('bplist00');
@@ -214,4 +217,13 @@ export function sniffShared(bytes) {
   }
   const start = [...head.subarray(0, 6)].map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : '.')).join('');
   return { unknown: `${Math.ceil(bytes.length / 1024)} KB starting "${start}"` };
+}
+
+// The address a shared page says it has (canonical link or og:url), if any.
+export function pageAddress(html) {
+  const pick = (re) => re.exec(html)?.[1];
+  const raw = pick(/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']/i) || pick(/<link[^>]+href=["']([^"']+)["'][^>]*rel=["']canonical["']/i)
+    || pick(/<meta[^>]+property=["']og:url["'][^>]*content=["']([^"']+)["']/i) || pick(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:url["']/i);
+  if (!raw) return '';
+  try { return cleanUrl(decode(raw)); } catch { return ''; }
 }
