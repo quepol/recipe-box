@@ -110,7 +110,7 @@ test('a long screenshot is accepted and read', async () => {
   await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
 });
 
-test('2 or 3 screenshots in one request become one recipe with every page kept', async () => {
+test('up to 10 screenshots in one request become one recipe with every page kept', async () => {
   const form = () => { const fd = new FormData(); [31, 32].forEach((n) => fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`)); return fd; };
   const res = await f('/api/recipes', { method: 'POST', body: form() });
   assert.equal(res.status, 201);
@@ -127,6 +127,15 @@ test('2 or 3 screenshots in one request become one recipe with every page kept',
   const fd = new FormData(); [32, 31].forEach((n) => fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`));
   const again = await (await f('/api/recipes', { method: 'POST', body: fd })).json();
   assert.equal(again.id, id); assert.equal(again.duplicate, true); assert.match(again.message, /already in your box/);
+});
+
+test('pages beyond the 10th are ignored', async () => {
+  const fd = new FormData(); for (let n = 41; n < 52; n++) fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`);
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: fd })).json();
+  const r = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(r.pages, 10);
+  assert.equal((await f(`/img/${id}-9.jpg`)).status, 200);
+  assert.equal((await f(`/img/${id}-10.jpg`)).status, 404);
 });
 
 async function addReady(seed) {

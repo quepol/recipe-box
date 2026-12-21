@@ -5,6 +5,7 @@ const app = document.getElementById('app');
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const el = (html) => Object.assign(document.createElement('div'), { innerHTML: html.trim() }).firstElementChild;
 const DAY = 86400000;
+const MAX_PAGES = 10; // screenshots that can make up one recipe (same limit as the server)
 
 // Keep the key when "Add to Home Screen" is used from a page that still has it.
 const k = new URLSearchParams(location.search).get('key');
@@ -230,8 +231,8 @@ async function showHome() {
     const files = [...e.target.files];
     if (!files.length) return;
     e.target.value = ''; // so picking the same photos again still fires
-    // Two or three photos are probably two halves of one recipe; ask. Four or more is a batch.
-    const together = files.length >= 2 && files.length <= 3 ? await askOneRecipe(files.length) : false;
+    // Two to ten photos could be the pages of one recipe; ask. More than ten is a batch of separate recipes.
+    const together = files.length >= 2 && files.length <= MAX_PAGES ? await askOneRecipe(files.length) : false;
     toast(together ? 'Adding 1 recipe…' : `Adding ${files.length} ${files.length > 1 ? 'recipes' : 'recipe'}…`);
     if (together) {
       const form = new FormData();
@@ -634,7 +635,7 @@ function askTitle(current) {
   });
 }
 
-// Big, plain question shown when she picks 2 or 3 photos at once. Resolves true for "one recipe".
+// Big, plain question shown when she picks 2 to 10 photos at once. Resolves true for "one recipe".
 function askOneRecipe(n) {
   return new Promise((resolve) => {
     const d = el(`<div class="scrim"><div class="ask" role="dialog" aria-modal="true" aria-labelledby="askq">
