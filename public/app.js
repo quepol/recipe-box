@@ -302,12 +302,12 @@ async function showRecipe(id) {
     app.innerHTML = `
       <button class="back" id="back">‹ Back</button>
       <h1>${esc(r.title)}</h1>
-      <div><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button></div>
+      <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button></div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<span class="pill diet big">${esc(d)}</span>`).join('')}</div>` : ''}
       ${r.incomplete ? `<div class="banner">Part of this recipe looked cut off in the screenshot. Check the original below.</div>` : ''}
-      <h2>Ingredients</h2>${ingredients}
+      <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
@@ -330,6 +330,19 @@ async function showRecipe(id) {
 
     const $ = (s) => app.querySelector(s);
     $('#back').onclick = () => (location.hash = ui.backTo || '');
+    $('#editTitle').onclick = async () => {
+      const t = await askTitle(r.title);
+      if (t == null || t === r.title) return;
+      const res = await fetch(`/api/recipes/${r.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: t }) });
+      if (!res.ok) return toast((await res.json().catch(() => ({}))).error || 'Couldn’t save that.');
+      r = await res.json(); render();
+    };
+    $('#copy').onclick = async () => {
+      const text = [r.title, '', ...r.ingredients.flatMap((g) => [...(g.section ? ['', g.section] : []), ...g.items])].join('\n');
+      const ok = await copyText(text);
+      $('#copy').textContent = ok ? 'Copied ✓' : 'Couldn’t copy';
+      setTimeout(() => { const b = app.querySelector('#copy'); if (b) b.textContent = 'Copy list'; }, 2000);
+    };
     $('#fav').onclick = async () => { r.favAt = r.favAt ? null : Date.now(); render(); await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt }); };
     app.querySelectorAll('.row').forEach((b) => (b.onclick = () => {
       b.classList.toggle('done'); b.setAttribute('aria-pressed', b.classList.contains('done'));
@@ -351,6 +364,31 @@ async function showRecipe(id) {
   }
   render();
   window.scrollTo(0, 0);
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove(); return ok;
+}
+
+// Rename dialog. Sits near the top so the keyboard never covers it. Resolves the new title, or null if cancelled.
+function askTitle(current) {
+  return new Promise((resolve) => {
+    const d = el(`<div class="scrim top"><form class="ask" role="dialog" aria-modal="true" aria-labelledby="tq">
+      <h2 id="tq">Edit title</h2>
+      <input id="ttl" type="text" value="${esc(current)}" maxlength="200" autocomplete="off" aria-label="Title">
+      <p class="meta">Fix a typo, or rename it to something you will remember.</p>
+      <div class="two"><button type="button" class="btn quiet" data-a="no">Cancel</button><button class="btn solid" data-a="yes">Save</button></div></form></div>`);
+    const done = (v) => { d.remove(); resolve(v); };
+    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); done(d.querySelector('#ttl').value.trim() || null); };
+    d.onclick = (e) => { if (e.target === d || e.target.dataset?.a === 'no') done(null); };
+    document.body.append(d);
+    const i = d.querySelector('#ttl'); i.focus(); i.select();
+  });
 }
 
 // Big, plain question shown when she picks 2 or 3 photos at once. Resolves true for "one recipe".

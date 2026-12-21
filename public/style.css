@@ -137,3 +137,13 @@ body.noscroll { overflow: hidden; }
 .fgroup h3 { margin: 0 0 .5rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .btn.solid { background: var(--accent); color: #fff; }
 .sheethead .link { min-height: 2.6rem; padding: 0 .2rem; text-decoration: none; }
+
+/* recipe page extras */
+.actionrow { display: flex; flex-wrap: wrap; gap: .6rem; }
+.h2row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-top: 1.1rem; }
+.h2row h2 { margin: 0; }
+.h2row .link { min-height: 2.75rem; padding: 0 .2rem; }
+.scrim.top { align-items: flex-start; padding-top: max(1rem, 12vh); }
+.ask input { width: 100%; min-height: 3.4rem; padding: 0 1rem; border-radius: .9rem; border: 2px solid var(--accent); background: var(--card); color: var(--ink); font-size: 1.05rem; }
+.ask .two { display: flex; gap: .6rem; margin-top: .3rem; }
+.ask .two .btn { flex: 1; }

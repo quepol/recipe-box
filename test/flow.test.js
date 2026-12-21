@@ -155,6 +155,19 @@ test('favourites can be set and undone', async () => {
   assert.equal((await f('/api/recipes/ffffffffffff/fav', { method: 'POST', body: '{}' })).status, 404);
 });
 
+test('the title can be changed, is trimmed, cannot be empty, and survives a re-read', async () => {
+  const id = await addReady(71);
+  const patch = (body) => f(`/api/recipes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await (await patch({ title: '   Mum’s   lemon   chicken ' })).json();
+  assert.equal(r.title, 'Mum’s lemon chicken');
+  assert.equal((await patch({ title: '   ' })).status, 400);
+  assert.equal((await (await f(`/api/recipes/${id}`)).json()).title, 'Mum’s lemon chicken');
+  await f(`/api/recipes/${id}/retry`, { method: 'POST' });
+  const after = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(after.title, 'Mum’s lemon chicken');
+  assert.ok(after.ingredients.length > 0);
+});
+
 test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
   const id = await addReady(33);
   const json = { 'content-type': 'application/json' };

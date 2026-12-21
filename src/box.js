@@ -95,9 +95,18 @@ export class Box extends DurableObject {
       if (!r) return json({ error: 'not found' }, 404);
       const body = await request.json().catch(() => ({}));
       if ('course' in body && !COURSES.includes(body.course)) return json({ error: 'unknown course' }, 400);
-      const t = cleanTags({ ...r, ...body });
-      // Only the fields a person may change; everything else the reader owns.
-      this.patch(m[1], { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
+      const edit = {};
+      if ('title' in body) {
+        const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (!title) return json({ error: 'The title can’t be empty.' }, 400);
+        Object.assign(edit, { title, titleEdited: true }); // a re-read keeps her wording
+      }
+      if (['course', 'diet', 'occasions'].some((k) => k in body)) {
+        const t = cleanTags({ ...r, ...body });
+        // Only the fields a person may change; everything else the reader owns.
+        Object.assign(edit, { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
+      }
+      this.patch(m[1], edit);
       return json(this.get(m[1]));
     }
     if (m?.[1] && !m[2] && request.method === 'DELETE') {
@@ -197,7 +206,7 @@ export class Box extends DurableObject {
         status: 'ready',
         error: null,
         detail: '',
-        title: (r.title || 'Untitled recipe').trim(),
+        title: this.get(id)?.titleEdited ? this.get(id).title : (r.title || 'Untitled recipe').trim(),
         description: r.description || '',
         servings: r.servings || '',
         prepTime: r.prep_time || '',
