@@ -1,4 +1,5 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
+import { parseQuery, score } from '/search.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago } from '/tags.js';
 
 const app = document.getElementById('app');
@@ -32,8 +33,8 @@ const releaseWake = () => { wakeLock?.release?.().catch(() => {}); wakeLock = nu
 const ready = () => recipes.filter((r) => r.status === 'ready');
 
 // ---------- searching and filtering ----------
-const hay = (r) => (r._hay ||= [r.title, r.main, r.course, ...r.diet, ...r.occasions, ...r.ing].filter(Boolean).map((s) => s.toLowerCase()));
-const terms = () => ui.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+let parsed = { q: null, units: [] };
+const terms = () => (parsed.q === ui.q ? parsed : (parsed = { q: ui.q, units: parseQuery(ui.q) })).units;
 
 const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hour']];
 const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
@@ -56,8 +57,10 @@ function flagDefs() {
 function matches() {
   const t = terms();
   const defs = flagDefs().filter((d) => ui.flags.has(d.key));
-  return catPool().filter((r) =>
-    t.every((x) => hay(r).some((h) => h.includes(x))) && timeOk(r) && defs.every((d) => d.test(r)));
+  const ok = catPool().filter((r) => timeOk(r) && defs.every((d) => d.test(r)));
+  if (!t.length) return ok;
+  // best matches first; ties keep the list's own order (Array.sort is stable)
+  return ok.map((r) => [r, score(r, t)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 }
 
 function setCat(cat, tag = null) {
@@ -346,7 +349,7 @@ function statusCard(r) {
 
 function card(r, t = [], onFav, onDup) {
   const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
-  const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => n.includes(x))))].slice(0, 3) : [];
+  const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => x.test(n))))].slice(0, 3) : [];
   const pills = [...(r.dup ? ['<span class="pill warn">Possible duplicate</span>'] : []), ...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
   const c = el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
     ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button></a>`);
