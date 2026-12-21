@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, ReaderError } from './reader.js';
+import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
@@ -29,6 +30,7 @@ export class Box extends DurableObject {
     for (const r of this.all()) {
       if (r.status === 'ready' && !r.titleEdited && r.title && tidyTitle(r.title) !== r.title) this.patch(r.id, { title: tidyTitle(r.title) });
     }
+    this.retroDupes();
     if (stale) ctx.blockConcurrencyWhile(() => this.kick());
   }
 
@@ -63,13 +65,36 @@ export class Box extends DurableObject {
     return out;
   }
 
+  // Possible duplicates among recipes that existed before this check: each is compared
+  // with the ones saved before it, so the earliest copy is never flagged. Runs once per recipe.
+  retroDupes() {
+    const rows = this.all().filter((r) => r.status === 'ready').sort((a, b) => a.createdAt - b.createdAt);
+    if (!rows.some((r) => !r.dupChecked)) return;
+    const sigs = rows.map(signature);
+    rows.forEach((r, i) => {
+      if (!r.dupChecked) this.patch(r.id, { dupChecked: true, dup: findDuplicate(sigs[i], sigs.slice(0, i)) });
+    });
+  }
+
+  // A freshly read recipe is compared with everything else she has.
+  checkDup(id) {
+    const cur = this.get(id);
+    if (!cur || cur.dupChecked) return;
+    const others = this.all().filter((r) => r.id !== id && r.status === 'ready').map(signature);
+    this.patch(id, { dupChecked: true, dup: findDuplicate(signature(cur), others) });
+  }
+
   // ---------- http ----------
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav)?$/.exec(path);
+    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep)?$/.exec(path);
 
-    if (m && !m[1] && request.method === 'GET') return json(this.all().map(summary));
+    if (m && !m[1] && request.method === 'GET') {
+      const rows = this.all();
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      return json(rows.map((r) => summary(r, byId)));
+    }
     if (m && !m[1] && request.method === 'POST') return this.upload(request);
     if (m?.[1] && !m[2] && request.method === 'GET') {
       const r = this.get(m[1]);
@@ -87,6 +112,11 @@ export class Box extends DurableObject {
       const { made } = await request.json().catch(() => ({ made: true }));
       this.patch(m[1], { madeAt: made === false ? null : Date.now() });
       return json({ ok: true, madeAt: this.get(m[1]).madeAt });
+    }
+    if (m?.[1] && m[2] === '/keep' && request.method === 'POST') {
+      if (!this.get(m[1])) return json({ error: 'not found' }, 404);
+      this.patch(m[1], { dup: null }); // she looked and wants both
+      return json({ ok: true });
     }
     if (m?.[1] && m[2] === '/fav' && request.method === 'POST') {
       if (!this.get(m[1])) return json({ error: 'not found' }, 404);
@@ -223,6 +253,7 @@ export class Box extends DurableObject {
         v: SCHEMA,
         ...this.tagsFor(id, r),
       });
+      this.checkDup(id);
     } catch (e) {
       console.error('read failed', id, e?.message || e);
       this.patch(id, {
@@ -234,11 +265,18 @@ export class Box extends DurableObject {
   }
 }
 
-const summary = (r) => ({
+// What the app needs to explain a possible duplicate (the saved copy may have been deleted since).
+const dupInfo = (r, byId) => {
+  const o = r.dup && byId.get(r.dup.of);
+  if (!o || o.status !== 'ready') return null;
+  return { ...r.dup, ofTitle: o.title, ofCreatedAt: o.createdAt, ofPages: o.pages || 1, ofServings: o.servings || '', ofIngredients: (o.ingredients || []).reduce((n, g) => n + g.items.length, 0) };
+};
+
+const summary = (r, byId) => ({
   id: r.id, status: r.status, error: r.error, detail: r.detail, createdAt: r.createdAt,
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
-  pages: r.pages || 1,
+  pages: r.pages || 1, dup: dupInfo(r, byId),
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });

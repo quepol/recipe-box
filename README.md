@@ -77,6 +77,9 @@ npm test                         # boots the Worker, runs upload/read/retry/dedu
 
 `RECIPE_MODEL` (a plain variable) overrides the model (default `claude-sonnet-5-5`). With the fake reader (`MOCK_AI=1`) each upload becomes one of six sample recipes, so a dev box has variety to filter and search.
 
+## Duplicate warning
+When a recipe finishes reading, `src/dupes.js` compares it with the others (plain text, no AI): same title plus mostly the same ingredients, or nearly identical ingredients under a different title. A match shows a "Possible duplicate" pill and a sheet to delete the new one, keep both, or decide later. Existing recipes are checked once at startup (pill only, no pop-up). Deleting has a 6-second Undo.
+
 ## Adding tags to an existing box
 
 Recipes read before tags existed are re-read once, automatically, the first time the Worker starts after an upgrade (about a cent or two each). Nothing to do. If you add something new to the reader later, bump `SCHEMA` in `src/box.js` and old recipes will pick it up the same way.

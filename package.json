@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/flow.test.js test/groups.test.js test/titles.test.js"
+    "test": "node --test test/flow.test.js test/groups.test.js test/titles.test.js test/dupes.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.176.0"

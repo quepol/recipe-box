@@ -222,7 +222,7 @@ async function showHome() {
     if (!tilesView) {
       if (ui.cat === 'Favourites' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>No favourites yet.</b></p><p>Tap the heart on a recipe to keep it here.</p></div>`));
       else if (!shown.length) box.append(el(`<div class="empty"><p>Nothing matches. Try fewer filters.</p></div>`));
-      for (const r of shown) box.append(card(r, t, () => toggleFav(r, draw)));
+      for (const r of shown) box.append(card(r, t, () => toggleFav(r, draw), (x) => askDuplicate(x, draw)));
     }
   }
   draw();
@@ -230,7 +230,13 @@ async function showHome() {
 
   const poll = () => {
     if (!recipes.some((r) => r.status === 'pending')) return;
-    timer = setTimeout(async () => { recipes = await api('/api/recipes'); draw(); poll(); }, 2500);
+    timer = setTimeout(async () => {
+      const was = new Set(recipes.filter((r) => r.status === 'pending').map((r) => r.id));
+      recipes = await api('/api/recipes'); draw();
+      const fresh = recipes.find((r) => was.has(r.id) && r.status === 'ready' && r.dup);
+      if (fresh) askDuplicate(fresh, draw);
+      poll();
+    }, 2500);
   };
   poll();
 }
@@ -247,13 +253,14 @@ function statusCard(r) {
   return c;
 }
 
-function card(r, t = [], onFav) {
+function card(r, t = [], onFav, onDup) {
   const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
   const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => n.includes(x))))].slice(0, 3) : [];
-  const pills = [...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
+  const pills = [...(r.dup ? ['<span class="pill warn">Possible duplicate</span>'] : []), ...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
   const c = el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
     ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button></a>`);
   c.querySelector('.heart').onclick = (e) => { e.preventDefault(); e.stopPropagation(); onFav(); };
+  if (r.dup && onDup) { c.classList.add('flagged'); c.onclick = (e) => { e.preventDefault(); onDup(r); }; } // decide first; the sheet can show either screenshot
   return c;
 }
 
@@ -384,6 +391,72 @@ async function showRecipe(id) {
   }
   render();
   window.scrollTo(0, takeScroll());
+}
+
+// ---------- possible duplicates ----------
+const shortDate = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const pageUrls = (id, n) => Array.from({ length: n || 1 }, (_, i) => `/img/${id}${i ? '-' + i : ''}.jpg`);
+
+function toastUndo(msg, onUndo) {
+  const t = el(`<div class="toast act"><span>${esc(msg)}</span><button>Undo</button></div>`);
+  t.querySelector('button').onclick = () => { t.remove(); onUndo(); };
+  document.body.append(t); setTimeout(() => t.remove(), 6000);
+}
+
+// Full-screen look at the original screenshot(s) of either copy, with a toggle to flip between them.
+function openViewer(r, which) {
+  const d = r.dup;
+  const v = el('<div class="viewer" role="dialog" aria-modal="true" aria-label="Original screenshots"></div>');
+  function paint() {
+    const mine = which === 'new';
+    const urls = mine ? pageUrls(r.id, r.pages) : pageUrls(d.of, d.ofPages);
+    v.innerHTML = `<div class="vtabs"><button class="${mine ? 'on' : ''}" aria-pressed="${mine}" data-w="new">Just added</button><button class="${mine ? '' : 'on'}" aria-pressed="${!mine}" data-w="saved">Saved ${esc(shortDate(d.ofCreatedAt))}</button></div>
+      <div class="vimgs">${urls.map((u, i) => `<img src="${u}" alt="${mine ? 'The screenshot you just added' : 'The screenshot you saved earlier'}${urls.length > 1 ? `, page ${i + 1}` : ''}">`).join('')}</div>
+      <p class="vhint">Pinch to zoom</p><button class="btn" id="vback">Back to your choices</button>`;
+    v.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { which = b.dataset.w; paint(); }));
+    v.querySelector('#vback').onclick = () => v.remove();
+  }
+  paint();
+  document.body.append(v);
+  v.querySelector('#vback').focus();
+}
+
+// "Already in your box?" Shown when a recipe she just added looks like one she has.
+function askDuplicate(r, onChange) {
+  if (document.querySelector('.dupsheet') || !r.dup) return;
+  const d = r.dup;
+  const same = d.strength === 'same';
+  const when = shortDate(d.ofCreatedAt);
+  const sc = el(`<div class="scrim"><div class="sheet dupsheet" role="dialog" aria-modal="true" aria-labelledby="dq">
+    <div class="grab"></div>
+    <h2 id="dq">${same ? 'Already in your box?' : 'Is this one you already have?'}</h2>
+    <p class="dtext">${same ? `“${esc(r.title)}” looks like one you saved on ${esc(when)}.` : `“${esc(r.title)}” looks similar to “${esc(d.ofTitle)}”, saved on ${esc(when)}.`}</p>
+    <div class="evidence ${same ? '' : 'soft'}"><span aria-hidden="true">${same ? '✓' : '≈'}</span>${d.sameTitle ? 'Same title' : 'Different title'} · ${d.matched} of ${d.total} ingredients match</div>
+    <div class="cmp">
+      <button class="cmpcard new" data-look="new" aria-label="Look closer at the one you just added"><small>Just added</small><img src="/img/${r.id}-thumb.jpg" alt=""><b>${esc(r.title)}</b><span>${esc([r.servings && `Serves ${r.servings}`, r.ing?.length && `${r.ing.length} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
+      <button class="cmpcard" data-look="saved" aria-label="Look closer at the one saved on ${esc(when)}"><small>Saved ${esc(when)}</small><img src="/img/${d.of}-thumb.jpg" alt=""><b>${esc(d.ofTitle)}</b><span>${esc([d.ofServings && `Serves ${d.ofServings}`, d.ofIngredients && `${d.ofIngredients} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
+    </div>
+    <button class="btn ${same ? 'solid' : ''}" id="ddel" style="${same ? '' : 'order:2'}">Delete the new one</button>
+    <button class="btn ${same ? '' : 'solid'}" id="dkeep" style="${same ? '' : 'order:1'}">Keep both</button>
+    <button class="link dlater" style="order:3" id="dlater">Decide later</button></div></div>`);
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  sc.querySelectorAll('[data-look]').forEach((b) => (b.onclick = () => openViewer(r, b.dataset.look)));
+  sc.querySelector('#dlater').onclick = close;
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.querySelector('#dkeep').onclick = async () => {
+    close(); r.dup = null; onChange(); toast('Kept both.');
+    await send(`/api/recipes/${r.id}/keep`, 'POST');
+  };
+  sc.querySelector('#ddel').onclick = () => {
+    close();
+    // Held back a few seconds so Undo is real; nothing is deleted until then.
+    recipes = recipes.filter((x) => x.id !== r.id); onChange();
+    const timer = setTimeout(() => send(`/api/recipes/${r.id}`, 'DELETE'), 6000);
+    toastUndo('Removed the new one.', () => { clearTimeout(timer); recipes.push(r); recipes.sort((a, b) => b.createdAt - a.createdAt); onChange(); });
+  };
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+  sc.querySelector(same ? '#ddel' : '#dkeep').focus();
 }
 
 async function copyText(text) {
