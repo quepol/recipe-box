@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, duration, pageToRecipeText, pageAddress, decode, sniffShared, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
+import { cleanUrl, duration, pageToRecipeText, pageAddress, decode, sniffShared, fromLink, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
 
 const throwsMsg = (fn, re) => assert.throws(fn, (e) => e instanceof LinkError && re.test(e.userMessage));
 
@@ -109,4 +109,13 @@ test('a shared web page (saved-page file or plain HTML) is used as the page, not
   assert.equal(pageAddress(PAGE), 'https://www.connoisseurusveg.com/teriyaki-tofu/');
   assert.equal(pageAddress('<html></html>'), '');
   assert.equal(pageToRecipeText(a.page, 'https://www.connoisseurusveg.com/teriyaki-tofu/').structured, true);
+});
+
+test('a recipe from a link is recognised whether or not its page photo was saved', () => {
+  assert.equal(fromLink({ url: 'https://example.com/a', pages: 0 }), true); // no photo found
+  assert.equal(fromLink({ url: 'https://example.com/a', pages: 1 }), true); // photo saved: the case that used to be missed
+  assert.equal(fromLink({ pages: 0 }), true); // a page shared from Safari, no address
+  assert.equal(fromLink({ pages: 1 }), false); // one screenshot
+  assert.equal(fromLink({ pages: 3 }), false);
+  assert.equal(fromLink({}), false);
 });
