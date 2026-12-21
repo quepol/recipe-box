@@ -198,7 +198,20 @@ export function sniffShared(bytes) {
   if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) return { unknown: `a PDF, ${Math.ceil(bytes.length / 1024)} KB` };
   let text = '';
   for (const c of head) text += String.fromCharCode(c);
-  for (const m of text.matchAll(/https?:\/\/[^\s"'<>\x00-\x1f\x7f-\xff]+/gi)) if (!NOT_A_PAGE.test(m[0])) return { link: m[0] };
+  const binaryPlist = text.startsWith('bplist00');
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>\x00-\x1f\x7f-\xff]+/gi)) {
+    if (NOT_A_PAGE.test(m[0])) continue;
+    let url = m[0];
+    // In a binary plist the string's length is stored just before it; without it the bytes after the address (the table of offsets) can look like part of it.
+    if (binaryPlist) {
+      const i = m.index, at = (k) => head[i - k];
+      const len = (at(1) & 0xf0) === 0x50 && (at(1) & 0x0f) !== 0x0f ? at(1) & 0x0f          // 0x5N: N characters
+        : at(3) === 0x5f && at(2) === 0x10 ? at(1)                                            // 0x5F 0x10 LL
+        : at(4) === 0x5f && at(3) === 0x11 ? (at(2) << 8) | at(1) : 0;                        // 0x5F 0x11 LL LL
+      if (len >= 8 && len <= url.length) url = url.slice(0, len);
+    }
+    return { link: url };
+  }
   const start = [...head.subarray(0, 6)].map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : '.')).join('');
   return { unknown: `${Math.ceil(bytes.length / 1024)} KB starting "${start}"` };
 }

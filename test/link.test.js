@@ -83,8 +83,17 @@ test('shared items are told apart: pictures, links in disguise, and the rest', (
   assert.deepEqual(sniffShared(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0])), { image: true });
   assert.deepEqual(sniffShared(Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])), { image: true });
   assert.deepEqual(sniffShared(b('https://example.com/pasta')), { link: 'https://example.com/pasta' });
-  assert.deepEqual(sniffShared(b('bplist00\xd1\x01\x02SURL\x5d', 'https://example.com/pasta', '\x08\x0b\x0f')), { link: 'https://example.com/pasta' });
+  assert.deepEqual(sniffShared(b('bplist00\xd1\x01\x02SURL\x5f\x10\x19', 'https://example.com/pasta', '\x08\x0b\x0f')), { link: 'https://example.com/pasta' });
   assert.deepEqual(sniffShared(b('<?xml version="1.0"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist><dict><key>URL</key><string>https://example.com/soup</string></dict></plist>')), { link: 'https://example.com/soup' });
   assert.ok(sniffShared(b('%PDF-1.4 https://example.com/inside-a-pdf')).unknown.includes('PDF'));
   assert.match(sniffShared(b('\x00\x01 some binary with no address')).unknown, /KB starting/);
+});
+
+test('a link inside a binary plist is cut at its stored length, not at the next printable byte', () => {
+  const url = 'https://example.com/recipes/pasta-with-garlic';
+  const plist = Buffer.concat([Buffer.from('bplist00', 'latin1'), Buffer.from([0xd1, 0x01, 0x02, 0x53]), Buffer.from('URL', 'latin1'),
+    Buffer.from([0x5f, 0x10, url.length]), Buffer.from(url, 'latin1'), Buffer.from('AB\x08\x0b', 'latin1'), Buffer.alloc(6)]);
+  assert.deepEqual(sniffShared(Uint8Array.from(plist)), { link: url });
+  const short = Buffer.concat([Buffer.from('bplist00', 'latin1'), Buffer.from([0x5e]), Buffer.from('http://a.co/x1', 'latin1'), Buffer.from('QRS', 'latin1')]);
+  assert.deepEqual(sniffShared(Uint8Array.from(short)), { link: 'http://a.co/x1' });
 });
