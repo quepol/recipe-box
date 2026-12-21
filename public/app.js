@@ -448,8 +448,10 @@ async function showRecipe(id) {
       r = await res.json(); render();
     };
     $('#copy').onclick = async () => {
-      const text = [r.title, '', ...r.ingredients.flatMap((g) => [...(g.section ? ['', g.section] : []), ...g.items])].join('\n');
-      const ok = await copyText(text);
+      // A real bulleted list for apps that take rich text (Notes turns it into bullets); "• " lines for the rest.
+      const html = `<p><b>${esc(r.title)}</b></p>` + r.ingredients.map((g) => `${g.section ? `<p><b>${esc(g.section)}</b></p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+      const text = [r.title, '', ...r.ingredients.flatMap((g, n) => [...(g.section ? [...(n ? [''] : []), g.section] : []), ...g.items.map((i) => `• ${i}`)])].join('\n');
+      const ok = await copyRich(html, text);
       $('#copy').textContent = ok ? 'Copied ✓' : 'Couldn’t copy';
       setTimeout(() => { const b = app.querySelector('#copy'); if (b) b.textContent = 'Copy list'; }, 2000);
     };
@@ -554,6 +556,27 @@ function askDuplicate(r, onChange) {
   document.body.append(sc);
   document.body.classList.add('noscroll');
   sc.querySelector('#dlater').focus();
+}
+
+// Rich text first (so a list pastes as a list), then a hidden-selection copy for older iPhones, then plain text.
+async function copyRich(html, text) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+      return true;
+    }
+  } catch {}
+  try {
+    const d = Object.assign(document.createElement('div'), { contentEditable: 'true', innerHTML: html });
+    d.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.append(d);
+    const range = document.createRange(); range.selectNodeContents(d);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    const ok = document.execCommand('copy');
+    sel.removeAllRanges(); d.remove();
+    if (ok) return true;
+  } catch {}
+  return copyText(text);
 }
 
 async function copyText(text) {
