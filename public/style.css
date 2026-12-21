@@ -183,3 +183,6 @@ body.noscroll { overflow: hidden; }
 .vimgs img { width: 100%; display: block; background: #fff; border-radius: .6rem; }
 .vhint { margin: 0; text-align: center; color: #d9cdbb; font-size: .85rem; }
 .viewer .btn { background: #fff; color: var(--ink); border-color: #fff; }
+
+img.noimg { background: var(--line); color: transparent; }
+img.shot.noimg { display: none; }

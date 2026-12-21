@@ -128,6 +128,9 @@ async function toggleFav(r, redraw) {
   await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt });
 }
 
+// Restored recipes have no screenshots: a missing picture just disappears quietly.
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('noimg'); }, true);
+
 // ---------- home ----------
 async function showHome() {
   stopPolling(); releaseWake();

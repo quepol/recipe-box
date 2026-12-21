@@ -193,6 +193,34 @@ test('a recipe that looks like one she has is flagged; Keep both clears it; dele
   assert.equal((await (await f('/api/recipes')).json()).find((x) => x.id === r2.id)?.dup ?? null, null);
 });
 
+test('a text backup restores a deleted recipe, never overwrites, and refuses files that are not backups', async () => {
+  const id = await addReady(200);
+  const res = await f('/api/export');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-disposition'), /recipe-box-backup-\d{4}-\d{2}-\d{2}\.json/);
+  const backup = await res.json();
+  const mine = backup.recipes.find((r) => r.id === id);
+  assert.ok(mine && mine.title && Array.isArray(mine.ingredients) && !('status' in mine));
+  const post = (body) => f('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+  const again = await (await post(backup)).json();       // everything is already there
+  assert.equal(again.added, 0); assert.ok(again.skipped >= 1);
+
+  await f(`/api/recipes/${id}`, { method: 'DELETE' });
+  assert.equal((await f(`/api/recipes/${id}`)).status, 404);
+  const back = await (await post(backup)).json();
+  assert.ok(back.added >= 1);
+  const r = await (await f(`/api/recipes/${id}`)).json();
+  assert.equal(r.title, mine.title); assert.equal(r.status, 'ready');
+  assert.equal((await f(`/img/${id}-thumb.jpg`)).status, 404);   // text only: no screenshots come back
+  assert.ok((await (await f('/api/recipes')).json()).some((x) => x.id === id));
+
+  assert.equal((await post('not json')).status, 400);
+  assert.equal((await post({ recipes: [{ id: 'abc123', title: 'No ingredients' }] })).status, 400);
+  assert.equal((await post((await (await f('/api/recipes')).json()).map(({ ing, ...x }) => x))).status, 400); // list summaries are not backups
+  assert.equal((await f('/backup.html')).status, 200);
+});
+
 test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
   const id = await addReady(33);
   const json = { 'content-type': 'application/json' };

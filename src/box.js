@@ -24,7 +24,7 @@ export class Box extends DurableObject {
     // Recipes read before tags existed get read once more, automatically.
     let stale = false;
     for (const r of this.all()) {
-      if (r.status === 'ready' && (r.v || 1) < SCHEMA) { this.patch(r.id, { status: 'pending', error: null }); stale = true; }
+      if (r.status === 'ready' && !r.restored && (r.v || 1) < SCHEMA) { this.patch(r.id, { status: 'pending', error: null }); stale = true; }
     }
     // Tidy notes the reader once added to titles ("(title not shown)"); her own edits are left alone.
     for (const r of this.all()) {
@@ -89,6 +89,9 @@ export class Box extends DurableObject {
     const url = new URL(request.url);
     const path = url.pathname;
     const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep)?$/.exec(path);
+
+    if (path === '/api/export' && request.method === 'GET') return this.exportAll();
+    if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
 
     if (m && !m[1] && request.method === 'GET') {
       const rows = this.all();
@@ -157,6 +160,32 @@ export class Box extends DurableObject {
         : new Response('not found', { status: 404 });
     }
     return json({ error: 'not found' }, 404);
+  }
+
+  // Text-only backup of every finished recipe (no screenshots). Restoring it never overwrites a recipe that is already there.
+  exportAll() {
+    const recipes = this.all().filter((r) => r.status === 'ready').map(({ status, error, ...r }) => r);
+    const day = new Date().toISOString().slice(0, 10);
+    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes }), {
+      headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="recipe-box-backup-${day}.json"` },
+    });
+  }
+
+  async importAll(request) {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'That is not a backup file.' }, 400); }
+    const list = Array.isArray(body) ? body : body?.recipes;
+    if (!Array.isArray(list) || list.length > 20000) return json({ error: 'That is not a backup file.' }, 400);
+    const usable = list.filter((r) => r && /^[0-9a-f]{6,32}$/.test(r.id) && typeof r.title === 'string' && r.title.trim() && Array.isArray(r.ingredients) && Number.isFinite(r.createdAt));
+    if (!usable.length) return json({ error: 'No recipes in that file could be restored. Use a file from Download backup.' }, 400);
+    let added = 0, skipped = 0;
+    for (const r of usable) {
+      if (this.get(r.id)) { skipped++; continue; }
+      const { id, createdAt, status, error, ...data } = r;
+      this.sql.exec('INSERT INTO recipes (id, created_at, status, error, hash, data) VALUES (?, ?, ?, ?, ?, ?)', id, createdAt, 'ready', null, null, JSON.stringify({ dupChecked: true, ...data, v: SCHEMA, restored: true }));
+      added++;
+    }
+    return json({ added, skipped, ignored: list.length - usable.length });
   }
 
   // The Shortcut and the in-app picker both POST an image. Raw bytes are
