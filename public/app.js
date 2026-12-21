@@ -436,9 +436,12 @@ function askDuplicate(r, onChange) {
       <button class="cmpcard new" data-look="new" aria-label="Look closer at the one you just added"><small>Just added</small><img src="/img/${r.id}-thumb.jpg" alt=""><b>${esc(r.title)}</b><span>${esc([r.servings && `Serves ${r.servings}`, r.ing?.length && `${r.ing.length} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
       <button class="cmpcard" data-look="saved" aria-label="Look closer at the one saved on ${esc(when)}"><small>Saved ${esc(when)}</small><img src="/img/${d.of}-thumb.jpg" alt=""><b>${esc(d.ofTitle)}</b><span>${esc([d.ofServings && `Serves ${d.ofServings}`, d.ofIngredients && `${d.ofIngredients} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
     </div>
-    <button class="btn ${same ? 'solid' : ''}" id="ddel" style="${same ? '' : 'order:2'}">Delete the new one</button>
-    <button class="btn ${same ? '' : 'solid'}" id="dkeep" style="${same ? '' : 'order:1'}">Keep both</button>
-    <button class="link dlater" style="order:3" id="dlater">Decide later</button></div></div>`);
+    <div class="cmp cmpbtns">
+      <button class="btn ${same ? 'solid' : ''}" id="keepnew" aria-label="Keep the one you just added">Keep this one</button>
+      <button class="btn ${same ? 'solid' : ''}" id="keepsaved" aria-label="Keep the one saved on ${esc(when)}">Keep this one</button>
+    </div>
+    <button class="btn ${same ? '' : 'solid'}" id="dkeep">Keep both</button>
+    <button class="link dlater" id="dlater">Decide later</button></div></div>`);
   const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
   sc.querySelectorAll('[data-look]').forEach((b) => (b.onclick = () => openViewer(r, b.dataset.look)));
   sc.querySelector('#dlater').onclick = close;
@@ -447,16 +450,28 @@ function askDuplicate(r, onChange) {
     close(); r.dup = null; onChange(); toast('Kept both.');
     await send(`/api/recipes/${r.id}/keep`, 'POST');
   };
-  sc.querySelector('#ddel').onclick = () => {
+  // Keep the saved one: the new one goes. Held back a few seconds so Undo is real.
+  sc.querySelector('#keepsaved').onclick = () => {
     close();
-    // Held back a few seconds so Undo is real; nothing is deleted until then.
     recipes = recipes.filter((x) => x.id !== r.id); onChange();
     const timer = setTimeout(() => send(`/api/recipes/${r.id}`, 'DELETE'), 6000);
-    toastUndo('Removed the new one.', () => { clearTimeout(timer); recipes.push(r); recipes.sort((a, b) => b.createdAt - a.createdAt); onChange(); });
+    toastUndo('Removed the newer one.', () => { clearTimeout(timer); recipes.push(r); recipes.sort((a, b) => b.createdAt - a.createdAt); onChange(); });
+  };
+  // Keep the new one: the saved one goes.
+  sc.querySelector('#keepnew').onclick = () => {
+    close();
+    const old = recipes.find((x) => x.id === d.of);
+    const was = r.dup; r.dup = null; recipes = recipes.filter((x) => x.id !== d.of); onChange();
+    const timer = setTimeout(() => send(`/api/recipes/${d.of}`, 'DELETE'), 6000);
+    toastUndo('Removed the older one.', () => {
+      clearTimeout(timer); r.dup = was;
+      if (old) { recipes.push(old); recipes.sort((a, b) => b.createdAt - a.createdAt); }
+      onChange();
+    });
   };
   document.body.append(sc);
   document.body.classList.add('noscroll');
-  sc.querySelector(same ? '#ddel' : '#dkeep').focus();
+  sc.querySelector('#dlater').focus();
 }
 
 async function copyText(text) {
