@@ -191,4 +191,4 @@ img.shot.noimg { display: none; }
 .foot button, .foot a { min-height: 2.4rem; padding: 0 .7rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; display: flex; align-items: center; }
 .foot .links { display: flex; align-items: center; gap: .3rem; }
 .foot p { margin: 0; }
-.foot .links { margin-bottom: 1rem; }
+.foot { margin-bottom: -3.5rem; }
