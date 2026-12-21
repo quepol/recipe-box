@@ -150,11 +150,13 @@ async function showHome() {
     <div class="count" id="count"></div>
     <div id="status" style="display:flex;flex-direction:column;gap:.7rem"></div>
     <div class="tiles" id="tiles"></div>
-    <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>`;
+    <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    ${inCatView ? '' : '<footer class="foot"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
   if ($('back')) $('back').onclick = () => (location.hash = '');
   if ($('add')) $('add').onclick = () => $('file').click();
+  if ($('refresh')) $('refresh').onclick = () => location.reload();
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;

@@ -186,3 +186,6 @@ body.noscroll { overflow: hidden; }
 
 img.noimg { background: var(--line); color: transparent; }
 img.shot.noimg { display: none; }
+
+.foot { display: flex; justify-content: center; align-items: center; gap: .3rem; margin-top: 1.2rem; color: var(--muted); font-size: .85rem; }
+.foot button, .foot a { min-height: 2.4rem; padding: 0 .7rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; display: flex; align-items: center; }
