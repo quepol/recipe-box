@@ -150,3 +150,33 @@ body.noscroll { overflow: hidden; }
 .ask .two { display: flex; gap: .6rem; margin-top: .3rem; }
 .ask .two .btn { flex: 1; }
 .tsec { grid-column: 1 / span 2; margin: .7rem 0 -.2rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+
+/* possible duplicates */
+.pill.warn { background: var(--warn-bg); color: #7a4e00; }
+.card.flagged { border: 2px solid #e0b24a; }
+.dupsheet h2 { margin: 0; font-size: 1.4rem; }
+.dtext { margin: 0; line-height: 1.4; }
+.evidence { display: flex; align-items: center; gap: .5rem; font-weight: 600; font-size: .95rem; color: var(--ok); }
+.evidence span { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--ok); color: #fff; font-size: .8rem; display: flex; align-items: center; justify-content: center; flex: none; }
+.evidence.soft { color: var(--warn); } .evidence.soft span { background: var(--warn); }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.cmpcard { text-align: left; background: var(--card); border: 1px solid var(--edge); border-radius: 1rem; padding: .6rem; display: flex; flex-direction: column; gap: .3rem; color: var(--ink); }
+.cmpcard.new { border: 2px solid var(--accent); }
+.cmpcard small { font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.cmpcard.new small { color: #8f3414; }
+.cmpcard img { width: 100%; height: 4rem; object-fit: cover; object-position: top; border-radius: .6rem; background: var(--line); }
+.cmpcard b { font-size: .95rem; line-height: 1.2; }
+.cmpcard span { font-size: .8rem; color: var(--muted); }
+.cmpcard em { display: flex; align-items: center; gap: .35rem; font-style: normal; font-size: .85rem; font-weight: 700; color: var(--accent); }
+.dupsheet { display: flex; flex-direction: column; }
+.dlater { align-self: center; color: var(--muted); text-decoration: none; min-height: 3rem; }
+.toast.act { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: .4rem .5rem .4rem 1.1rem; z-index: 50; }
+.toast.act button { min-height: 3rem; padding: 0 1rem; border: 0; background: none; color: #ffcfb8; font-weight: 700; }
+.viewer { position: fixed; inset: 0; z-index: 40; background: #1b1510; display: flex; flex-direction: column; gap: .7rem; padding: calc(.8rem + env(safe-area-inset-top)) .8rem calc(.8rem + env(safe-area-inset-bottom)); }
+.vtabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.vtabs button { min-height: 3rem; border-radius: 1.5rem; border: 2px solid var(--accent); background: none; color: #fff; font-weight: 700; }
+.vtabs button.on { background: var(--accent); }
+.vimgs { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: .6rem; border-radius: .9rem; }
+.vimgs img { width: 100%; display: block; background: #fff; border-radius: .6rem; }
+.vhint { margin: 0; text-align: center; color: #d9cdbb; font-size: .85rem; }
+.viewer .btn { background: #fff; color: var(--ink); border-color: #fff; }

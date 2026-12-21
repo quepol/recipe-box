@@ -168,6 +168,31 @@ test('the title can be changed, is trimmed, cannot be empty, and survives a re-r
   assert.ok(after.ingredients.length > 0);
 });
 
+test('a recipe that looks like one she has is flagged; Keep both clears it; deleting the original hides it', async () => {
+  // The fake reader has only six sample recipes, so a handful of different screenshots must repeat some.
+  const ids = [];
+  for (let i = 0; i < 9; i++) ids.push(await addReady(90 + i * 7));
+  const list = await (await f('/api/recipes')).json();
+  const flagged = list.filter((r) => ids.includes(r.id) && r.dup);
+  assert.ok(flagged.length >= 3, 'repeats should be flagged');
+  const r = flagged[0];
+  const original = list.find((x) => x.id === r.dup.of);
+  assert.ok(original && original.title === r.title);
+  assert.equal(r.dup.sameTitle, true);
+  assert.equal(r.dup.strength, 'same');
+  assert.equal(r.dup.ofTitle, original.title);
+  assert.ok(r.dup.ofCreatedAt <= r.createdAt);
+  assert.equal(flagged.some((x) => x.dup.of === x.id), false);
+
+  assert.equal((await f(`/api/recipes/${r.id}/keep`, { method: 'POST' })).status, 200);
+  assert.equal((await (await f('/api/recipes')).json()).find((x) => x.id === r.id).dup, null);
+  assert.equal((await f('/api/recipes/ffffffffffff/keep', { method: 'POST' })).status, 404);
+
+  const r2 = flagged.find((x) => x.id !== r.id && x.dup.of !== r.dup.of) || flagged[1];
+  await f(`/api/recipes/${r2.dup.of}`, { method: 'DELETE' });
+  assert.equal((await (await f('/api/recipes')).json()).find((x) => x.id === r2.id)?.dup ?? null, null);
+});
+
 test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
   const id = await addReady(33);
   const json = { 'content-type': 'application/json' };
