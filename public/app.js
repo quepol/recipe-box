@@ -182,6 +182,19 @@ async function toggleFav(r, redraw) {
 // Restored recipes have no screenshots: a missing picture just disappears quietly.
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { e.target.classList.add('noimg'); e.target.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; } }, true); // a clear pixel instead of the broken-picture icon
 
+// Refresh for the Home Screen app (no pull-to-refresh there). A full page reload can leave part of the screen blank on iOS until you
+// scroll, so reload only when a new version of the app has been deployed; otherwise just fetch the recipes again.
+const appTag = () => fetch('/app.js', { method: 'HEAD', cache: 'no-cache' }).then((r) => r.headers.get('etag')).catch(() => null);
+const loadedTag = appTag(); // what this page started with
+async function refreshApp() {
+  const btn = app.querySelector('#refresh');
+  if (btn) btn.textContent = 'Refreshing…';
+  const [before, now] = [await loadedTag, await appTag()];
+  if (before && now && before !== now) { location.reload(); return; }
+  await showHome();
+  toast('Up to date ✓');
+}
+
 // ---------- home ----------
 async function showHome() {
   stopPolling(); releaseWake();
@@ -209,7 +222,7 @@ async function showHome() {
   if ($('back')) $('back').onclick = () => (location.hash = '');
   const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
   if ($('add')) $('add').onclick = () => openAdd(() => $('file').click(), afterAdd);
-  if ($('refresh')) $('refresh').onclick = () => location.reload();
+  if ($('refresh')) $('refresh').onclick = refreshApp;
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;
