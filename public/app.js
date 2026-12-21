@@ -436,8 +436,9 @@ function askDuplicate(r, onChange) {
       <button class="cmpcard new" data-look="new" aria-label="Look closer at the one you just added"><small>Just added</small><img src="/img/${r.id}-thumb.jpg" alt=""><b>${esc(r.title)}</b><span>${esc([r.servings && `Serves ${r.servings}`, r.ing?.length && `${r.ing.length} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
       <button class="cmpcard" data-look="saved" aria-label="Look closer at the one saved on ${esc(when)}"><small>Saved ${esc(when)}</small><img src="/img/${d.of}-thumb.jpg" alt=""><b>${esc(d.ofTitle)}</b><span>${esc([d.ofServings && `Serves ${d.ofServings}`, d.ofIngredients && `${d.ofIngredients} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
     </div>
-    <button class="btn ${same ? 'solid' : ''}" id="ddel" style="${same ? '' : 'order:2'}">Delete the new one</button>
-    <button class="btn ${same ? '' : 'solid'}" id="dkeep" style="${same ? '' : 'order:1'}">Keep both</button>
+    <button class="btn ${same ? 'solid' : ''}" id="ddel" style="order:${same ? 0 : 2}">Delete the new one</button>
+    <button class="btn" id="ddelold" style="order:${same ? 2 : 1}">Delete the saved one</button>
+    <button class="btn ${same ? '' : 'solid'}" id="dkeep" style="order:${same ? 1 : 0}">Keep both</button>
     <button class="link dlater" style="order:3" id="dlater">Decide later</button></div></div>`);
   const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
   sc.querySelectorAll('[data-look]').forEach((b) => (b.onclick = () => openViewer(r, b.dataset.look)));
@@ -453,6 +454,17 @@ function askDuplicate(r, onChange) {
     recipes = recipes.filter((x) => x.id !== r.id); onChange();
     const timer = setTimeout(() => send(`/api/recipes/${r.id}`, 'DELETE'), 6000);
     toastUndo('Removed the new one.', () => { clearTimeout(timer); recipes.push(r); recipes.sort((a, b) => b.createdAt - a.createdAt); onChange(); });
+  };
+  sc.querySelector('#ddelold').onclick = () => {
+    close();
+    const old = recipes.find((x) => x.id === d.of);
+    const was = r.dup; r.dup = null; recipes = recipes.filter((x) => x.id !== d.of); onChange();
+    const timer = setTimeout(() => send(`/api/recipes/${d.of}`, 'DELETE'), 6000);
+    toastUndo('Removed the saved one.', () => {
+      clearTimeout(timer); r.dup = was;
+      if (old) { recipes.push(old); recipes.sort((a, b) => b.createdAt - a.createdAt); }
+      onChange();
+    });
   };
   document.body.append(sc);
   document.body.classList.add('noscroll');

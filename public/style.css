@@ -169,6 +169,7 @@ body.noscroll { overflow: hidden; }
 .cmpcard span { font-size: .8rem; color: var(--muted); }
 .cmpcard em { display: flex; align-items: center; gap: .35rem; font-style: normal; font-size: .85rem; font-weight: 700; color: var(--accent); }
 .dupsheet { display: flex; flex-direction: column; }
+.dupsheet > * { flex-shrink: 0; }
 .dlater { align-self: center; color: var(--muted); text-decoration: none; min-height: 3rem; }
 .toast.act { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: .4rem .5rem .4rem 1.1rem; z-index: 50; }
 .toast.act button { min-height: 3rem; padding: 0 1rem; border: 0; background: none; color: #ffcfb8; font-weight: 700; }
