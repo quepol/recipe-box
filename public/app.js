@@ -128,6 +128,9 @@ async function toggleFav(r, redraw) {
   await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt });
 }
 
+// Restored recipes have no screenshots: a missing picture just disappears quietly.
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('noimg'); }, true);
+
 // ---------- home ----------
 async function showHome() {
   stopPolling(); releaseWake();
@@ -147,11 +150,13 @@ async function showHome() {
     <div class="count" id="count"></div>
     <div id="status" style="display:flex;flex-direction:column;gap:.7rem"></div>
     <div class="tiles" id="tiles"></div>
-    <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>`;
+    <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
   if ($('back')) $('back').onclick = () => (location.hash = '');
   if ($('add')) $('add').onclick = () => $('file').click();
+  if ($('refresh')) $('refresh').onclick = () => location.reload();
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;

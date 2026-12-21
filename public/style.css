@@ -183,3 +183,12 @@ body.noscroll { overflow: hidden; }
 .vimgs img { width: 100%; display: block; background: #fff; border-radius: .6rem; }
 .vhint { margin: 0; text-align: center; color: #d9cdbb; font-size: .85rem; }
 .viewer .btn { background: #fff; color: var(--ink); border-color: #fff; }
+
+img.noimg { background: var(--line); color: transparent; }
+img.shot.noimg { display: none; }
+
+.foot { display: flex; flex-direction: column; align-items: center; margin-top: 1.2rem; color: var(--muted); font-size: .85rem; }
+.foot button, .foot a { min-height: 2.4rem; padding: 0 .7rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; display: flex; align-items: center; }
+.foot .links { display: flex; align-items: center; gap: .3rem; }
+.foot p { margin: 0; }
+.foot { margin-bottom: -3.5rem; }
