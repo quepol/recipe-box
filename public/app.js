@@ -200,6 +200,7 @@ async function showHome() {
     <div class="chips" id="active"></div>
     <div class="count" id="count"></div>
     <div id="status" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    <div class="fresh" id="fresh" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
@@ -274,8 +275,14 @@ async function showHome() {
         const gs = counted.filter((g) => g.section === sec);
         return (sec ? (gs.length ? `<h2 class="tsec">${esc(sec)}</h2>` : '') : '') + gs.map((g) => tile(g.name, g.name, g.icon, g.n)).join('');
       };
-      tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + SECTIONS.map(block).join('') + tile('Everything', 'All recipes', 'Everything', all.length, true);
+      tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + tile('Everything', 'All recipes', 'Everything', all.length) + SECTIONS.map(block).join('');
     }
+
+    // Anything added in the last 3 days (up to 3), newest first, so a new recipe has somewhere to land.
+    const fresh = tilesView ? all.filter((r) => Date.now() - r.createdAt < 3 * DAY).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3) : [];
+    $('fresh').hidden = !fresh.length;
+    $('fresh').innerHTML = fresh.length ? '<h2 class="tsec">Just added</h2>' : '';
+    for (const r of fresh) $('fresh').append(freshRow(r, draw));
 
     const box = $('list');
     box.innerHTML = '';
@@ -324,6 +331,14 @@ function card(r, t = [], onFav, onDup) {
     ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button></a>`);
   c.querySelector('.heart').onclick = (e) => { e.preventDefault(); e.stopPropagation(); onFav(); };
   if (r.dup && onDup) { c.classList.add('flagged'); c.onclick = (e) => { e.preventDefault(); onDup(r); }; } // decide first; the sheet can show either screenshot
+  return c;
+}
+
+// A compact row for the "Just added" strip on the home screen.
+function freshRow(r, redraw) {
+  const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
+  const c = el(`<a class="jrow ${r.dup ? 'flagged' : ''}" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><b>${esc(r.title)}</b>${meta ? `<span>${esc(meta)}</span>` : ''}${r.dup ? '<span class="pill warn">Possible duplicate</span>' : ''}</div></a>`);
+  if (r.dup) c.onclick = (e) => { e.preventDefault(); askDuplicate(r, redraw); };
   return c;
 }
 
