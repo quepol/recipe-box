@@ -1,3 +1,4 @@
+import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago } from '/tags.js';
 
 const app = document.getElementById('app');
@@ -31,7 +32,7 @@ const terms = () => ui.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hour']];
 const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
-const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : r.course === ui.cat);
+const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 const catPool = () => ready().filter(inCat);
 const timeOk = (r) => ui.time === 'any' || (r.totalMinutes && r.totalMinutes <= (ui.time === 'quick' ? 30 : 75));
 
@@ -64,9 +65,22 @@ const ICONS = {
   Sweets: '<path d="M8 16h16l-2 11H10zM8 16a8 6 0 0 1 16 0M16 6v4"/>',
   'Sides & snacks': '<path d="M4 15h24a12 12 0 0 1-24 0zM11 10c0-3 3-3 3-6M19 10c0-3 3-3 3-6"/>',
   Drinks: '<path d="M9 5h14l-2 22H11zM10 13h12"/>',
+  bolt: '<path d="M18 4L8 18h7l-2 10 11-15h-7z"/>',
+  chicken: '<circle cx="20" cy="12" r="7"/><path d="M15 17L7 25M5 23l4 4"/>',
+  fish: '<path d="M4 16c4-7 12-8 18-4l6-4v16l-6-4c-6 4-14 3-18-4z"/><circle cx="10" cy="15" r="1"/>',
+  leaf: '<path d="M6 26C6 12 14 6 26 6c0 12-6 20-20 20zM6 26l12-12"/>',
+  pot: '<path d="M5 14h22v6a8 8 0 0 1-8 8h-6a8 8 0 0 1-8-8zM3 14h26M12 9c0-2 2-2 2-4M19 9c0-2 2-2 2-4"/>',
+  plate: '<circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="5"/>',
+  bars: '<rect x="5" y="9" width="22" height="14" rx="2"/><path d="M13 9v14M20 9v14M5 16h22"/>',
+  cake: '<path d="M4 25h24M6 25v-8h20v8M6 17c0-4 4-6 10-6s10 2 10 6M16 11V5"/>',
+  cupcake: '<path d="M8 16h16l-2 11H10zM8 16a8 6 0 0 1 16 0M16 6v4"/>',
+  sun: '<path d="M5 24h22M9 24a7 7 0 0 1 14 0M16 8v4M6.5 13.5l2.5 2.5M25.5 13.5L23 16"/>',
+  glass: '<path d="M9 5h14l-2 22H11zM10 13h12"/>',
+  jar: '<path d="M12 5h8v4l3 4v13a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V13l3-4zM9 17h14"/>',
+  bowl: '<path d="M4 15h24a12 12 0 0 1-24 0zM11 10c0-3 3-3 3-6M19 10c0-3 3-3 3-6"/>',
   Everything: '<rect x="5" y="5" width="9" height="9" rx="2"/><rect x="18" y="5" width="9" height="9" rx="2"/><rect x="5" y="18" width="9" height="9" rx="2"/><rect x="18" y="18" width="9" height="9" rx="2"/>',
 };
-const tileIcon = (name) => `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.Dinner}</svg>`;
+const tileIcon = (key) => `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[key] || ICONS.plate}</svg>`;
 
 // The filter sheet: how long, dietary, season. Changes apply to the list behind it as she taps.
 function openFilters(onChange) {
@@ -188,10 +202,13 @@ async function showHome() {
     const tiles = $('tiles');
     tiles.hidden = !tilesView || all.length === 0;
     if (!tiles.hidden) {
-      const courses = COURSES.filter((c) => all.some((r) => r.course === c));
-      const rows = [['Favourites', all.filter((r) => r.favAt).length], ...courses.map((c) => [c, all.filter((r) => r.course === c).length]), ['Everything', all.length]];
-      tiles.innerHTML = rows.map(([name, n]) => `<a class="tile ${name === 'Everything' ? 'wide' : ''}" href="#/in/${encodeURIComponent(name)}">
-        <span class="ti">${tileIcon(name)}</span><span class="tn">${esc(name === 'Everything' ? 'All recipes' : name)}</span><span class="tc">${n}</span></a>`).join('');
+      const tile = (name, label, icon, n, wide) => `<a class="tile ${wide ? 'wide' : ''}" href="#/in/${encodeURIComponent(name)}"><span class="ti">${tileIcon(icon)}</span><span class="tn">${esc(label)}</span><span class="tc">${n}</span></a>`;
+      const counted = GROUPS.map((g) => ({ ...g, n: all.filter((r) => inGroup(r, g.name)).length })).filter((g) => g.n >= 3); // tiny groups stay out of the way
+      const block = (sec) => {
+        const gs = counted.filter((g) => g.section === sec);
+        return (sec ? (gs.length ? `<h2 class="tsec">${esc(sec)}</h2>` : '') : '') + gs.map((g) => tile(g.name, g.name, g.icon, g.n)).join('');
+      };
+      tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + SECTIONS.map(block).join('') + tile('Everything', 'All recipes', 'Everything', all.length, true);
     }
 
     const box = $('list');

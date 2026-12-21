@@ -147,3 +147,4 @@ body.noscroll { overflow: hidden; }
 .ask input { width: 100%; min-height: 3.4rem; padding: 0 1rem; border-radius: .9rem; border: 2px solid var(--accent); background: var(--card); color: var(--ink); font-size: 1.05rem; }
 .ask .two { display: flex; gap: .6rem; margin-top: .3rem; }
 .ask .two .btn { flex: 1; }
+.tsec { grid-column: 1 / span 2; margin: .7rem 0 -.2rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
