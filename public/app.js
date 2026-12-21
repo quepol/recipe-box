@@ -278,8 +278,8 @@ async function showHome() {
       tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + tile('Everything', 'All recipes', 'Everything', all.length) + SECTIONS.map(block).join('');
     }
 
-    // Anything added in the last day, newest first, so a new recipe has somewhere to land.
-    const fresh = tilesView ? all.filter((r) => Date.now() - r.createdAt < DAY).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3) : [];
+    // Anything added in the last 3 days (up to 3), newest first, so a new recipe has somewhere to land.
+    const fresh = tilesView ? all.filter((r) => Date.now() - r.createdAt < 3 * DAY).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3) : [];
     $('fresh').hidden = !fresh.length;
     $('fresh').innerHTML = fresh.length ? '<h2 class="tsec">Just added</h2>' : '';
     for (const r of fresh) $('fresh').append(freshRow(r, draw));
