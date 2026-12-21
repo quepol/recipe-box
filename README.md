@@ -103,8 +103,9 @@ Recipes read before tags existed are re-read once, automatically, the first time
 
 ## Not built yet (good next steps)
 
-- A recipe that spans two separate screenshots is currently two recipes. A "combine" action would fix it.
-- Editing a recipe's *text* in-app (today: Try again, or delete). Tags can already be edited.
+- Automatic backups. Today a backup is a manual download (`/backup.html`) and holds recipe text only, not screenshots. A weekly scheduled copy (for example to Cloudflare R2) would remove the remembering.
+- Editing a recipe's *text* in-app (today: Try again, or delete). Title and tags can already be edited.
 - A shopping list, and a photo of the finished dish.
+- Links from Instagram, TikTok and Facebook can't be read (the apps don't allow it); a screenshot is the way in.
 
 Titles: the reader is told to give only the dish's name (no "(title not shown)" notes). Any such notes already stored are stripped automatically when the app starts; titles a person edited are never touched (`tidyTitle` in `public/tags.js`).
