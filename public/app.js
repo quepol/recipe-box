@@ -506,15 +506,29 @@ function toastUndo(msg, onUndo) {
 // Full-screen look at the original screenshot(s) of either copy, with a toggle to flip between them.
 function openViewer(r, which) {
   const d = r.dup;
-  const v = el('<div class="viewer" role="dialog" aria-modal="true" aria-label="Original screenshots"></div>');
-  function paint() {
+  const v = el('<div class="viewer" role="dialog" aria-modal="true" aria-label="Compare recipes"></div>');
+  // Recipes added from a link have no screenshot, only the food photo, so show what was actually read from the page.
+  const textPane = (full, url) => `<div class="vtext"><h2>${esc(full.title)}</h2>
+    ${[['Serves', full.servings], ['Prep', full.prepTime], ['Cook', full.cookTime]].filter((f) => f[1]).map(([l, x]) => `<span class="vfact">${l} ${esc(x)}</span>`).join(' ')}
+    ${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
+    <h3>Ingredients</h3>${full.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
+    <h3>Method</h3><ol>${full.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
+  async function paint() {
     const mine = which === 'new';
-    const urls = mine ? pageUrls(r.id, r.pages) : pageUrls(d.of, d.ofPages);
+    const id = mine ? r.id : d.of;
+    const isLink = mine ? r.link : d.ofLink;
+    const url = mine ? r.url : d.ofUrl;
+    const urls = pageUrls(id, mine ? r.pages : d.ofPages);
     v.innerHTML = `<div class="vtabs"><button class="${mine ? 'on' : ''}" aria-pressed="${mine}" data-w="new">Just added</button><button class="${mine ? '' : 'on'}" aria-pressed="${!mine}" data-w="saved">Saved ${esc(shortDate(d.ofCreatedAt))}</button></div>
-      <div class="vimgs">${urls.map((u, i) => `<img src="${u}" alt="${mine ? 'The screenshot you just added' : 'The screenshot you saved earlier'}${urls.length > 1 ? `, page ${i + 1}` : ''}">`).join('')}</div>
-      <p class="vhint">Pinch to zoom</p><button class="btn" id="vback">Back to your choices</button>`;
+      <div class="vimgs">${isLink ? '<p class="vhint">Loading…</p>' : urls.map((u, i) => `<img src="${u}" alt="${mine ? 'The screenshot you just added' : 'The screenshot you saved earlier'}${urls.length > 1 ? `, page ${i + 1}` : ''}">`).join('')}</div>
+      <p class="vhint">${isLink ? 'Read from the web page' : 'Pinch to zoom'}</p><button class="btn" id="vback">Back to your choices</button>`;
     v.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { which = b.dataset.w; paint(); }));
     v.querySelector('#vback').onclick = () => v.remove();
+    if (isLink) {
+      const full = await api(`/api/recipes/${id}`).catch(() => null);
+      const box = v.querySelector('.vimgs');
+      if (box && (which === 'new') === mine) box.innerHTML = full && full.ingredients ? textPane(full, url) : '<p class="vhint">Couldn’t load that recipe.</p>';
+    }
   }
   paint();
   document.body.append(v);
