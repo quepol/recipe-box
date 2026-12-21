@@ -73,8 +73,17 @@ async function showHome() {
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;
-    toast(`Adding ${files.length} ${files.length > 1 ? 'recipes' : 'recipe'}…`);
-    for (const f of files) await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f });
+    e.target.value = ''; // so picking the same photos again still fires
+    // Two or three photos are probably two halves of one recipe; ask. Four or more is a batch.
+    const together = files.length >= 2 && files.length <= 3 ? await askOneRecipe(files.length) : false;
+    toast(together ? 'Adding 1 recipe…' : `Adding ${files.length} ${files.length > 1 ? 'recipes' : 'recipe'}…`);
+    if (together) {
+      const form = new FormData();
+      for (const f of files) form.append('image', f, f.name || 'screenshot.jpg');
+      await fetch('/api/recipes', { method: 'POST', body: form });
+    } else {
+      for (const f of files) await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f });
+    }
     ui.course = 'All'; ui.flags.clear(); ui.q = '';
     showHome();
   };
@@ -232,8 +241,8 @@ async function showRecipe(id) {
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
       ${r.source ? `<p class="meta" style="margin-top:1rem">From ${esc(r.source)}</p>` : ''}
-      <h2>Original screenshot</h2>
-      <img class="shot" src="/img/${r.id}.jpg" alt="Original screenshot of the recipe">
+      <h2>${(r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>
+      ${Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
       <div style="height:.3rem"></div>
       <button class="btn ${todayMade() ? 'on' : ''}" id="made" aria-pressed="${!!todayMade()}">${todayMade() ? '✓ Made it today' : r.madeAt ? 'I made this again' : 'I made this'}</button>
       ${todayMade() ? '<p class="meta">Nice. Tonight? will hold this one back for a while.</p>' : r.madeAt ? `<p class="meta">Last made ${esc(ago(r.madeAt))}</p>` : ''}
@@ -270,6 +279,20 @@ async function showRecipe(id) {
   }
   render();
   window.scrollTo(0, 0);
+}
+
+// Big, plain question shown when she picks 2 or 3 photos at once. Resolves true for "one recipe".
+function askOneRecipe(n) {
+  return new Promise((resolve) => {
+    const d = el(`<div class="scrim"><div class="ask" role="dialog" aria-modal="true" aria-labelledby="askq">
+      <h2 id="askq">You picked ${n} screenshots</h2>
+      <p>Are they parts of one recipe?</p>
+      <button class="btn" data-a="1">Yes, one recipe</button>
+      <button class="btn quiet" data-a="0">No, separate recipes</button></div></div>`);
+    d.onclick = (e) => { const a = e.target.dataset?.a; if (a == null) return; d.remove(); resolve(a === '1'); };
+    document.body.append(d);
+    d.querySelector('button').focus();
+  });
 }
 
 function toast(msg) {
