@@ -80,6 +80,9 @@ npm test                         # boots the Worker, runs upload/read/retry/dedu
 ## Duplicate warning
 When a recipe finishes reading, `src/dupes.js` compares it with the others (plain text, no AI): same title plus mostly the same ingredients, or nearly identical ingredients under a different title. A match shows a "Possible duplicate" pill and a sheet to delete the new one, keep both, or decide later. Existing recipes are checked once at startup (pill only, no pop-up). Deleting has a 6-second Undo.
 
+## Adding from a link
+In the app: **+ Add**, then **From a link**. The server fetches the page, uses the recipe data the site embeds (schema.org JSON-LD) or else the page text, and has Claude tidy and tag it, so it costs a small text call, not an image call. It shows up as a "Reading…" card like a screenshot, with the page's photo as the thumbnail when it has one. Instagram, TikTok, Facebook, YouTube and Pinterest links are refused up front (they can't be fetched); sites that block bots or sit behind a paywall fail with "take a screenshot instead". The same link is never added twice. Code: `src/link.js`.
+
 ## Backup and restore
 Open `/backup.html` (not linked from the app, so she never sees it). **Download backup** saves every recipe as a text file (no screenshots). **Choose backup file** restores one: recipes already in the box are left alone, missing ones are added back without their screenshots, and they are never re-read by the AI.
 

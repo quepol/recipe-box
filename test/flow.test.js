@@ -221,6 +221,34 @@ test('a text backup restores a deleted recipe, never overwrites, and refuses fil
   assert.equal((await f('/backup.html')).status, 200);
 });
 
+test('a recipe link becomes a recipe; tracking junk is ignored; the same page is not added twice', async () => {
+  const post = (url) => f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
+  const res = await post('recipes.test/pancakes?utm_source=newsletter');
+  assert.equal(res.status, 201);
+  const { id } = await res.json();
+  const r = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(r.title, 'Lemon Ricotta Pancakes');
+  assert.equal(r.url, 'https://recipes.test/pancakes');
+  assert.equal(r.source, 'recipes.test');
+  assert.deepEqual(r.ingredients[0].items.length, 5);
+  assert.deepEqual(r.steps, ['Whisk everything.', 'Fry in butter until golden.']);
+  assert.equal(r.course, 'Breakfast');
+  const again = await (await post('https://recipes.test/pancakes?fbclid=abc#x')).json();
+  assert.deepEqual(again, { id, duplicate: true });
+});
+
+test('links she cannot use are refused or fail with a plain message', async () => {
+  const post = (url) => f('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
+  const social = await post('https://www.instagram.com/reel/xyz');
+  assert.equal(social.status, 400);
+  assert.match((await social.json()).error, /screenshot/);
+  assert.equal((await post('not a link')).status, 400);
+  assert.equal((await f('/api/recipes/link', { method: 'POST', body: 'nope' })).status, 400);
+  const { id } = await (await post('https://blocked.test/secret-recipe')).json();
+  const failed = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'failed' && x; });
+  assert.match(failed.error, /won't let the app read it/);
+});
+
 test('tags can be fixed by hand; bad values are refused or dropped; a re-read keeps the fixes', async () => {
   const id = await addReady(33);
   const json = { 'content-type': 'application/json' };
