@@ -18,7 +18,12 @@ async function api(path, opts) {
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', cat: null, time: 'any', flags: new Set(), scroll: 0, backTo: '', tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, time: 'any', flags: new Set(), backTo: '', tonight: { time: 'any', page: 0 } };
+// Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
+const savedScroll = {}; // hash -> scroll position when she left it
+const visited = [];     // hashes in the order she opened them
+let wantScroll = 0;     // where the next page draw should land (consumed once)
+const takeScroll = () => { const y = wantScroll; wantScroll = 0; return y; };
 let recipes = [];
 let timer, wakeLock;
 const stopPolling = () => clearTimeout(timer);
@@ -53,7 +58,7 @@ function matches() {
 }
 
 function setCat(cat) {
-  if (ui.cat !== cat) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); ui.scroll = 0; }
+  if (ui.cat !== cat) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
   ui.cat = cat;
 }
 
@@ -163,8 +168,6 @@ async function showHome() {
   $('q').oninput = (e) => { ui.q = e.target.value; draw(); };
   $('qclear').onclick = () => { ui.q = ''; $('q').value = ''; draw(); $('q').focus(); };
   $('filt').onclick = () => openFilters(draw);
-  $('list').addEventListener('click', () => { ui.scroll = window.scrollY; });
-  $('tiles').addEventListener('click', () => { ui.scroll = 0; });
 
   function draw() {
     const all = ready();
@@ -223,7 +226,7 @@ async function showHome() {
     }
   }
   draw();
-  if (ui.scroll) { window.scrollTo(0, ui.scroll); ui.scroll = 0; }
+  window.scrollTo(0, takeScroll());
 
   const poll = () => {
     if (!recipes.some((r) => r.status === 'pending')) return;
@@ -239,8 +242,8 @@ function statusCard(r) {
   }
   const c = el(`<div class="card failed">${thumb}<div class="body"><h3>Couldn’t add this one</h3><p class="meta">${esc(r.error)}</p>${r.detail ? `<p class="meta detail">${esc(r.detail)}</p>` : ''}
     <div class="actions"><button data-a="retry">Try again</button><button class="quiet" data-a="del">Delete</button></div></div></div>`);
-  c.querySelector('[data-a=retry]').onclick = async () => { await send(`/api/recipes/${r.id}/retry`, 'POST'); showHome(); };
-  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); showHome(); };
+  c.querySelector('[data-a=retry]').onclick = async () => { await send(`/api/recipes/${r.id}/retry`, 'POST'); wantScroll = window.scrollY; showHome(); };
+  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); wantScroll = window.scrollY; showHome(); };
   return c;
 }
 
@@ -295,7 +298,7 @@ async function showTonight() {
     box.append(el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt=""><div class="body"><h3>${esc(r.title)}</h3>
       ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="why">${r.madeAt ? `Last made ${esc(ago(r.madeAt))}` : 'You haven’t made this yet'}</div></div><span class="chev">›</span></a>`));
   }
-  window.scrollTo(0, 0);
+  window.scrollTo(0, takeScroll());
 }
 
 // ---------- one recipe ----------
@@ -380,7 +383,7 @@ async function showRecipe(id) {
     window.scrollTo(0, y);
   }
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, takeScroll());
 }
 
 async function copyText(text) {
@@ -433,6 +436,10 @@ function route() {
   const h = location.hash;
   const cat = /^#\/in\/(.+)$/.exec(h);
   if (isRecipeHash(h) && !isRecipeHash(lastHash)) ui.backTo = lastHash; // so Back returns to the list she came from
+  savedScroll[lastHash] = window.scrollY;
+  const back = visited.length > 1 && visited[visited.length - 2] === h; // going back to the page before this one
+  if (back) visited.pop(); else visited.push(h);
+  wantScroll = back ? savedScroll[h] || 0 : 0;
   lastHash = h;
   if (cat) { setCat(decodeURIComponent(cat[1])); showHome(); }
   else if (h === '#/tonight') showTonight();
@@ -440,5 +447,5 @@ function route() {
   else { setCat(null); showHome(); }
 }
 addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/in\/.*)?$/.test(location.hash)) showHome(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/in\/.*)?$/.test(location.hash)) { wantScroll = window.scrollY; showHome(); } });
 route();
