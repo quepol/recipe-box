@@ -5,6 +5,7 @@ import { cleanTags, COURSES } from '../public/tags.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
+const MAX_PAGES = 3; // screenshots that can make up one recipe
 const CHUNK = 1_000_000; // SQLite rows are limited to 2 MB; keep images in 1 MB pieces.
 const json = (data, status = 200) => Response.json(data, { status });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -98,9 +99,10 @@ export class Box extends DurableObject {
       this.sql.exec('DELETE FROM images WHERE id = ?', m[1]);
       return json({ ok: true });
     }
-    const img = /^\/img\/([0-9a-f]+)(-thumb)?\.jpg$/.exec(path);
+    const img = /^\/img\/([0-9a-f]+)(-thumb|-[1-9])?\.jpg$/.exec(path);
     if (img) {
-      const bytes = this.getImage(img[1], img[2] ? 'thumb' : 'full');
+      const kind = !img[2] ? 'full' : img[2] === '-thumb' ? 'thumb' : 'full' + img[2].slice(1); // full, full1, full2 ...
+      const bytes = this.getImage(img[1], kind);
       return bytes
         ? new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' } })
         : new Response('not found', { status: 404 });
@@ -109,34 +111,40 @@ export class Box extends DurableObject {
   }
 
   // The Shortcut and the in-app picker both POST an image. Raw bytes are
-  // recommended; a multipart form (Shortcuts' "Form" mode) works too.
+  // recommended; a multipart form (Shortcuts' "Form" mode) works too. Several
+  // files in one multipart form are the pages of ONE recipe (e.g. ingredients
+  // in one screenshot, method in the next), up to MAX_PAGES.
   async upload(request) {
-    let bytes;
+    let files = [];
     try {
       if (/^multipart\/form-data/i.test(request.headers.get('content-type') || '')) {
-        const file = [...(await request.formData()).values()].find((v) => typeof v !== 'string');
-        bytes = file && new Uint8Array(await file.arrayBuffer());
+        const parts = [...(await request.formData()).values()].filter((v) => typeof v !== 'string');
+        files = await Promise.all(parts.slice(0, MAX_PAGES).map(async (p) => new Uint8Array(await p.arrayBuffer())));
       } else {
-        bytes = new Uint8Array(await request.arrayBuffer());
+        files = [new Uint8Array(await request.arrayBuffer())];
       }
     } catch { /* fall through */ }
-    if (!bytes || bytes.length < 100) return json({ error: 'No image received.' }, 400);
+    files = files.filter((b) => b.length >= 100);
+    if (!files.length) return json({ error: 'No image received.' }, 400);
 
-    const hash = hex(await crypto.subtle.digest('SHA-256', bytes));
+    // One image hashes as itself; a set hashes as its sorted parts, so order does not matter.
+    const hashes = await Promise.all(files.map(async (b) => hex(await crypto.subtle.digest('SHA-256', b))));
+    const hash = hashes.length === 1 ? hashes[0] : hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([...hashes].sort().join())));
     const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
     if (dupe) return json({ id: dupe.id, duplicate: true });
 
     let stored;
     try {
-      stored = await makeStored(this.env, bytes);
+      stored = await Promise.all(files.map((b) => makeStored(this.env, b)));
     } catch (e) {
       console.error('image rejected', e?.message || e);
       return json({ error: "That doesn't look like a picture." }, 400);
     }
     const id = hex(crypto.getRandomValues(new Uint8Array(6)));
     this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
-    this.putImage(id, 'full', stored.full);
-    this.putImage(id, 'thumb', stored.thumb);
+    stored.forEach((st, i) => this.putImage(id, i === 0 ? 'full' : `full${i}`, st.full));
+    this.putImage(id, 'thumb', stored[0].thumb);
+    this.patch(id, { pages: stored.length });
     await this.kick();
     return json({ id }, 201);
   }
@@ -167,8 +175,13 @@ export class Box extends DurableObject {
 
   async read(id) {
     try {
-      const full = this.getImage(id, 'full');
-      const slices = await sliceForReading(this.env, full);
+      const pages = this.get(id)?.pages || 1;
+      const slices = [];
+      for (let i = 0; i < pages; i++) {
+        const img = this.getImage(id, i === 0 ? 'full' : `full${i}`);
+        // Keep the whole job to a sensible number of images for the reader.
+        slices.push(...(await sliceForReading(this.env, img, { maxSlices: Math.max(2, Math.floor(10 / pages)) })));
+      }
       console.log(`reading ${id}: ${slices.length} slice(s), ${slices.map((b) => b.length).join(', ')} bytes`);
       const r = await readRecipe(this.env, slices);
       if (!r.is_recipe) {
@@ -207,5 +220,6 @@ const summary = (r) => ({
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null,
+  pages: r.pages || 1,
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });

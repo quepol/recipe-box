@@ -110,6 +110,25 @@ test('a long screenshot is accepted and read', async () => {
   await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
 });
 
+test('2 or 3 screenshots in one request become one recipe with every page kept', async () => {
+  const form = () => { const fd = new FormData(); [31, 32].forEach((n) => fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`)); return fd; };
+  const res = await f('/api/recipes', { method: 'POST', body: form() });
+  assert.equal(res.status, 201);
+  const { id } = await res.json();
+  const r = await until(async () => { const x = await (await f(`/api/recipes/${id}`)).json(); return x.status === 'ready' && x; });
+  assert.equal(r.pages, 2);
+  assert.equal((await f(`/img/${id}.jpg`)).status, 200);
+  assert.equal((await f(`/img/${id}-1.jpg`)).status, 200);
+  assert.equal((await f(`/img/${id}-2.jpg`)).status, 404);
+  const list = await (await f('/api/recipes')).json();
+  assert.equal(list.filter((x) => x.id === id).length, 1);
+  assert.equal(list.find((x) => x.id === id).pages, 2);
+  // same pair again (even in another order) is a duplicate, not a second recipe
+  const fd = new FormData(); [32, 31].forEach((n) => fd.append('image', new Blob([png(420, 640, [n, 90, 40], n)], { type: 'image/png' }), `s${n}.png`));
+  const again = await (await f('/api/recipes', { method: 'POST', body: fd })).json();
+  assert.deepEqual(again, { id, duplicate: true });
+});
+
 async function addReady(seed) {
   const { id } = await (await f('/api/recipes', { method: 'POST', body: png(420, 640, [seed, 40, 90], seed) })).json();
   await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
