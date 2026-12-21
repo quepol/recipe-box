@@ -58,6 +58,15 @@ To use: take a screenshot → tap the thumbnail in the corner → tap **Share** 
 
 Tip: in the share sheet, **Edit Actions…** lets her pin Recipe Box to the top.
 
+### Sharing links from the same Shortcut
+The server treats a short piece of text containing a web address, sent to the same `/api/recipes` address, as a link to a recipe page (pictures work as before). To let the existing Shortcut share links:
+
+1. Tap ⓘ → accepted types: add **URLs** (keep **Images**). Safari's Share sheet then offers Recipe Box on recipe pages.
+2. Nothing else has to change: the **Get Contents of URL** step already sends **Shortcut Input** as the body.
+3. Optional, so it doesn't say "Added ✓" when a link was refused (Instagram, TikTok and Facebook can't be read): after Get Contents of URL add **Get Dictionary Value** (key `error`, from the previous result), then **If** it has any value → **Show Notification** with that value; **Otherwise** → **Show Notification** "Added to Recipe Box ✓".
+
+If a shared link does not arrive, replace the body with a **Form**: one **Text** field named `text` whose value is **Shortcut Input**. The server reads a link from any text field.
+
 ## Free-plan notes (read if something fails)
 
 Built to fit Cloudflare's free tier, but not yet proven there. Things to watch in the first week:

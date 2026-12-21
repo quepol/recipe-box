@@ -192,9 +192,15 @@ export class Box extends DurableObject {
   }
 
   // A link to a recipe page. Becomes a "Reading…" card like a screenshot does; the page is fetched in the background.
-  async addLink(request) {
+  async addLink(request, text) {
     let url;
-    try { url = cleanUrl((await request.json())?.url); } catch (e) {
+    try {
+      if (text === undefined) {
+        const ct = request.headers.get('content-type') || '';
+        text = /json/i.test(ct) ? (await request.json())?.url : await request.text(); // JSON {url}, or the link as plain text
+      }
+      url = cleanUrl(text);
+    } catch (e) {
       return json({ error: e instanceof LinkError ? e.userMessage : "That doesn't look like a link." }, 400);
     }
     const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('url:' + url)));
@@ -215,10 +221,20 @@ export class Box extends DurableObject {
     let files = [];
     try {
       if (/^multipart\/form-data/i.test(request.headers.get('content-type') || '')) {
-        const parts = [...(await request.formData()).values()].filter((v) => typeof v !== 'string');
+        const values = [...(await request.formData()).values()];
+        const parts = values.filter((v) => typeof v !== 'string');
         files = await Promise.all(parts.slice(0, MAX_PAGES).map(async (p) => new Uint8Array(await p.arrayBuffer())));
+        // No picture, but some text: the Shortcut shared a link.
+        if (!files.length) { const t = values.find((v) => typeof v === 'string' && /https?:\/\//i.test(v)); if (t) return this.addLink(request, t); }
       } else {
-        files = [new Uint8Array(await request.arrayBuffer())];
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        // A few characters of text with a web address in it is a shared link, not a picture.
+        if (bytes.length > 0 && bytes.length < 4096) {
+          let text = null;
+          try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { /* binary: a picture */ }
+          if (text !== null && /https?:\/\//i.test(text)) return this.addLink(request, text);
+        }
+        files = [bytes];
       }
     } catch { /* fall through */ }
     files = files.filter((b) => b.length >= 100);
