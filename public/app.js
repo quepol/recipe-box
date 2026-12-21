@@ -155,7 +155,7 @@ function openAdd(pickPhotos, onAdded) {
         const d = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(d.error || "That didn't work. Check the link and try again.");
         close();
-        toast(d.duplicate ? 'That recipe is already in your box.' : 'Adding recipe…');
+        if (d.duplicate) notice('That recipe is already in your box.'); else toast('Adding recipe…');
         onAdded();
       } catch (e) {
         err.textContent = e.message || "That didn't work. Check the link and try again."; err.hidden = false;
@@ -221,11 +221,11 @@ async function showHome() {
       const form = new FormData();
       for (const f of files) form.append('image', f, f.name || 'screenshot.jpg');
       const d = await (await fetch('/api/recipes', { method: 'POST', body: form })).json().catch(() => ({}));
-      if (d.duplicate) toast('That one is already in your box.');
+      if (d.duplicate) notice('That one is already in your box.');
     } else {
       let already = 0;
       for (const f of files) { const d = await (await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f })).json().catch(() => ({})); if (d.duplicate) already++; }
-      if (already) toast(already === files.length ? (already === 1 ? 'That one is already in your box.' : 'Those are already in your box.') : `${already} of those ${already === 1 ? 'was' : 'were'} already in your box.`);
+      if (already) notice(already === files.length ? (already === 1 ? 'That one is already in your box.' : 'Those are already in your box.') : `${already} of those ${already === 1 ? 'was' : 'were'} already in your box.`);
     }
     ui.q = ''; ui.time = 'any'; ui.flags.clear();
     showHome();
@@ -593,6 +593,15 @@ function askOneRecipe(n) {
     document.body.append(d);
     d.querySelector('button').focus();
   });
+}
+
+// Something she should not miss: at the top where she is looking, stays a few seconds longer, and a tap clears it.
+function notice(msg) {
+  document.querySelector('.notice')?.remove();
+  const n = el(`<button class="notice" role="status">${esc(msg)}<small>Tap to close</small></button>`);
+  const done = () => n.remove();
+  n.onclick = done;
+  document.body.append(n); setTimeout(done, 6000);
 }
 
 function toast(msg) {
