@@ -60,7 +60,7 @@ async function showHome() {
     <div class="top"><h1>Recipe Box</h1><button class="add" id="add">+ Add</button></div>
     <input id="file" type="file" accept="image/*" multiple hidden>
     <a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>
-    <input id="q" type="search" placeholder="Search recipes or ingredients" aria-label="Search recipes and ingredients" value="${esc(ui.q)}">
+    <div class="searchbox"><input id="q" type="search" placeholder="Search recipes or ingredients" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
     <div class="try" id="try"></div>
     <div class="chips" id="chips"></div>
     <button class="narrow" id="narrow"></button>
@@ -79,6 +79,7 @@ async function showHome() {
     showHome();
   };
   $('q').oninput = (e) => { ui.q = e.target.value; draw(); };
+  $('qclear').onclick = () => { ui.q = ''; $('q').value = ''; draw(); $('q').focus(); };
   $('narrow').onclick = () => { ui.open = !ui.open; draw(); };
   $('list').addEventListener('click', () => { ui.scroll = window.scrollY; });
 
@@ -89,6 +90,8 @@ async function showHome() {
     const shown = matches();
     const t = terms();
     const filtering = t.length > 0 || ui.course !== 'All' || ui.flags.size > 0;
+
+    $('qclear').hidden = ui.q === '';
 
     // "Try: chicken, pasta, salmon" from what is actually in her box
     const tr = $('try');
