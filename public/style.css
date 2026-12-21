@@ -76,7 +76,9 @@ input[type=search] { font-size: .92rem; width: 100%; min-height: 2.9rem; padding
 .timechips { margin-bottom: .2rem; }
 
 /* recipe page */
-.back { display: inline-flex; align-items: center; min-height: 2.9rem; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 1rem; }
+.back { display: flex; align-items: center; align-self: stretch; justify-content: flex-start; min-height: 2.9rem; padding: 0; border: 0; background: var(--bg); color: var(--accent); font-weight: 700; font-size: 1rem; text-align: left;
+  /* stays put while the page scrolls; the shadow paints cream over the strip above it (status bar area) */
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; box-shadow: 0 -4rem 0 var(--bg); }
 .facts { flex: none; display: flex; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; }
 .facts div { flex: 1 1 auto; padding: .55rem .8rem; display: flex; flex-direction: column; }
 .facts div + div { border-left: 1px solid var(--line); }
@@ -147,3 +149,4 @@ body.noscroll { overflow: hidden; }
 .ask input { width: 100%; min-height: 3.4rem; padding: 0 1rem; border-radius: .9rem; border: 2px solid var(--accent); background: var(--card); color: var(--ink); font-size: 1.05rem; }
 .ask .two { display: flex; gap: .6rem; margin-top: .3rem; }
 .ask .two .btn { flex: 1; }
+.tsec { grid-column: 1 / span 2; margin: .7rem 0 -.2rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
