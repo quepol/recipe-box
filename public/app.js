@@ -555,8 +555,8 @@ function askDuplicate(r, onChange) {
       <button class="cmpcard" data-look="saved" aria-label="Look closer at the one saved on ${esc(when)}"><small>Saved ${esc(when)}</small><img src="/img/${d.of}-thumb.jpg" alt=""><b>${esc(d.ofTitle)}</b><span>${esc([d.ofServings && `Serves ${d.ofServings}`, d.ofIngredients && `${d.ofIngredients} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
     </div>
     <div class="cmp cmpbtns">
-      <button class="btn" id="keepnew" aria-label="Keep the one you just added">Keep this one</button>
-      <button class="btn" id="keepsaved" aria-label="Keep the one saved on ${esc(when)}">Keep this one</button>
+      <button class="btn solid" id="keepnew" aria-label="Keep the one you just added">Keep this one</button>
+      <button class="btn solid" id="keepsaved" aria-label="Keep the one saved on ${esc(when)}">Keep this one</button>
     </div>
     <button class="btn" id="dkeep">Keep both</button>
     <button class="link dlater" id="dlater">Decide later</button></div></div>`);
