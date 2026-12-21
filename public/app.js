@@ -435,7 +435,7 @@ async function showRecipe(id) {
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<a class="pill diet big" href="#/tag/${encodeURIComponent(d)}">${esc(d)}</a>`).join('')}</div>` : ''}
-      ${r.incomplete ? `<div class="banner">Part of this recipe looked cut off in the screenshot. Check the original below.</div>` : ''}
+      ${r.incomplete ? `<div class="banner">${r.url ? `Part of this recipe may be missing from the web page. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a> to check.` : r.pages === 0 ? 'Part of this recipe may be missing from the page that was shared.' : 'Part of this recipe looked cut off in the screenshot. Check the original below.'}</div>` : ''}
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>

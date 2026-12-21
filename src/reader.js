@@ -139,6 +139,7 @@ The text is either the recipe's structured data (Title, Yield, Ingredients, Inst
 - Split a paragraph of instructions into separate steps when natural.
 - If the text does not contain a recipe (a home page, an article, a blocked or empty page), set is_recipe to false and say what it is in one short sentence.
 - Dietary labels (diet) must be stated in the text. Do not infer them.
+- Set incomplete to true only if the text itself breaks off or lacks the ingredients or the method. A missing cook time, description or notes does not make a recipe incomplete.
 - Set source to the website's name if it is clear from the text; otherwise leave it empty.
 Always respond by calling the save_recipe tool. Do not reply with plain text.`;
 
