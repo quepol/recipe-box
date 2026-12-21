@@ -18,7 +18,7 @@ async function api(path, opts) {
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', cat: null, time: 'any', flags: new Set(), backTo: '', tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, tag: null, time: 'any', flags: new Set(), backTo: '', tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
 const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
@@ -38,7 +38,9 @@ const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hou
 const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
 const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
-const catPool = () => ready().filter(inCat);
+// A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
+const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase());
+const catPool = () => ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag));
 const timeOk = (r) => ui.time === 'any' || (r.totalMinutes && r.totalMinutes <= (ui.time === 'quick' ? 30 : 75));
 
 // Only tags she actually has (within where she is) are offered.
@@ -57,9 +59,9 @@ function matches() {
     t.every((x) => hay(r).some((h) => h.includes(x))) && timeOk(r) && defs.every((d) => d.test(r)));
 }
 
-function setCat(cat) {
-  if (ui.cat !== cat) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
-  ui.cat = cat;
+function setCat(cat, tag = null) {
+  if (ui.cat !== cat || ui.tag !== tag) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
+  ui.cat = cat; ui.tag = tag;
 }
 
 const heartSvg = (on) => `<svg class="hrt" viewBox="0 0 32 32" aria-hidden="true" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M16 27C6 20 4 14 4 10.5A6 6 0 0 1 16 8a6 6 0 0 1 12 2.5C28 14 26 20 16 27Z"/></svg>`;
@@ -200,14 +202,14 @@ async function showHome() {
   stopPolling(); releaseWake();
   recipes = await api('/api/recipes');
   const inCatView = ui.cat !== null;
-  const title = ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
+  const title = ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
     ${inCatView ? '<button class="back" id="back">‹ Recipe Box</button>' : ''}
     <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
     <div class="searchrow">
-      <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && ui.cat !== 'Everything' ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
+      <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && (ui.tag || ui.cat !== 'Everything') ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
       <button class="filterbtn" id="filt" aria-label="Filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="badge" id="badge" hidden></span></button>
     </div>
     <div class="chips" id="active"></div>
@@ -279,7 +281,7 @@ async function showHome() {
     // recipes still being read, or that failed, sit on top when nothing is filtered
     const st = $('status');
     st.innerHTML = '';
-    if (!filtering && (ui.cat === null || ui.cat === 'Everything')) for (const r of recipes.filter((r) => r.status !== 'ready')) st.append(statusCard(r));
+    if (!filtering && !ui.tag && (ui.cat === null || ui.cat === 'Everything')) for (const r of recipes.filter((r) => r.status !== 'ready')) st.append(statusCard(r));
 
     // category tiles
     const tiles = $('tiles');
@@ -427,7 +429,7 @@ async function showRecipe(id) {
       <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button></div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
-      ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<span class="pill diet big">${esc(d)}</span>`).join('')}</div>` : ''}
+      ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<a class="pill diet big" href="#/tag/${encodeURIComponent(d)}">${esc(d)}</a>`).join('')}</div>` : ''}
       ${r.incomplete ? `<div class="banner">Part of this recipe looked cut off in the screenshot. Check the original below.</div>` : ''}
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
@@ -442,7 +444,7 @@ async function showRecipe(id) {
       ${todayMade() ? '<p class="meta">Nice. Tonight? will hold this one back for a while.</p>' : r.madeAt ? `<p class="meta">Last made ${esc(ago(r.madeAt))}</p>` : ''}
       <div class="tags">
         <h3>Tags</h3>
-        <div class="pills">${tags.map((t) => `<span class="pill big">${esc(t)}</span>`).join('') || '<span class="meta">None yet</span>'}</div>
+        <div class="pills">${tags.map((t) => `<a class="pill big" href="#/tag/${encodeURIComponent(t)}">${esc(t)}</a>`).join('') || '<span class="meta">None yet</span>'}</div>
         <p class="meta">Added automatically. <button class="link" id="edit">${editing ? 'Done' : 'Change'}</button></p>
         ${editing ? `<div class="editor">
           <p class="sub">Category</p><div class="chips">${COURSES.map((c) => chip(c, r.course === c, `data-c="${esc(c)}"`)).join('')}</div>
@@ -650,6 +652,7 @@ const isRecipeHash = (h) => /^#\/[0-9a-f]{12}$/.test(h);
 function route() {
   const h = location.hash;
   const cat = /^#\/in\/(.+)$/.exec(h);
+  const tag = /^#\/tag\/(.+)$/.exec(h);
   if (isRecipeHash(h) && !isRecipeHash(lastHash)) ui.backTo = lastHash; // so Back returns to the list she came from
   savedScroll[lastHash] = window.scrollY;
   const back = visited.length > 1 && visited[visited.length - 2] === h; // going back to the page before this one
@@ -657,10 +660,11 @@ function route() {
   wantScroll = back ? savedScroll[h] || 0 : 0;
   lastHash = h;
   if (cat) { setCat(decodeURIComponent(cat[1])); showHome(); }
+  else if (tag) { setCat('Everything', decodeURIComponent(tag[1])); showHome(); }
   else if (h === '#/tonight') showTonight();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }
 addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/in\/.*)?$/.test(location.hash)) { wantScroll = window.scrollY; showHome(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/(in|tag)\/.*)?$/.test(location.hash)) { wantScroll = window.scrollY; showHome(); } });
 route();
