@@ -9,7 +9,8 @@ const SCHEMA = 2; // bump when the reader learns something new; older recipes ar
 
 const MAX_PAGES = 3; // screenshots that can make up one recipe
 const CHUNK = 1_000_000; // SQLite rows are limited to 2 MB; keep images in 1 MB pieces.
-const json = (data, status = 200) => Response.json(data, { status });
+// Errors also carry `message`, so the Shortcut can show one key for both errors and "already have it".
+const json = (data, status = 200) => Response.json(data?.error && !data.message ? { ...data, message: data.error } : data, { status });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // One instance holds the whole recipe box. Single household, so one is plenty,
@@ -205,7 +206,7 @@ export class Box extends DurableObject {
     }
     const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('url:' + url)));
     const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
-    if (dupe) return json({ id: dupe.id, duplicate: true });
+    if (dupe) return this.again(dupe.id);
     const id = hex(crypto.getRandomValues(new Uint8Array(6)));
     this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
     this.patch(id, { url, pages: 0 });
@@ -224,12 +225,18 @@ export class Box extends DurableObject {
     if (page.text.length < 150) return this.notAPicture('a web page with no recipe text on it');
     const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url ? 'url:' + url : 'page:' + page.text)));
     const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
-    if (dupe) return json({ id: dupe.id, duplicate: true });
+    if (dupe) return this.again(dupe.id);
     const id = hex(crypto.getRandomValues(new Uint8Array(6)));
     this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
     this.patch(id, { url: url || undefined, pageText: page.text, pageImage: page.image || '', pages: 0 });
     await this.kick();
     return json({ id }, 201);
+  }
+
+  // The same screenshot or page shared again: nothing is added, but she is told, and the recipe comes back to the top of Just added.
+  again(id) {
+    this.patch(id, { resharedAt: Date.now() });
+    return json({ id, duplicate: true, message: 'That one is already in your box.' });
   }
 
   notAPicture(what) {
@@ -270,7 +277,7 @@ export class Box extends DurableObject {
     const hashes = await Promise.all(files.map(async (b) => hex(await crypto.subtle.digest('SHA-256', b))));
     const hash = hashes.length === 1 ? hashes[0] : hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode([...hashes].sort().join())));
     const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
-    if (dupe) return json({ id: dupe.id, duplicate: true });
+    if (dupe) return this.again(dupe.id);
 
     let stored;
     try {
@@ -398,6 +405,6 @@ const summary = (r, byId) => ({
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
-  pages: r.pages || 1, dup: dupInfo(r, byId),
+  pages: r.pages || 1, resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });

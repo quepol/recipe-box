@@ -180,7 +180,7 @@ async function toggleFav(r, redraw) {
 }
 
 // Restored recipes have no screenshots: a missing picture just disappears quietly.
-document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('noimg'); }, true);
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { e.target.classList.add('noimg'); e.target.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; } }, true); // a clear pixel instead of the broken-picture icon
 
 // ---------- home ----------
 async function showHome() {
@@ -220,9 +220,12 @@ async function showHome() {
     if (together) {
       const form = new FormData();
       for (const f of files) form.append('image', f, f.name || 'screenshot.jpg');
-      await fetch('/api/recipes', { method: 'POST', body: form });
+      const d = await (await fetch('/api/recipes', { method: 'POST', body: form })).json().catch(() => ({}));
+      if (d.duplicate) toast('That one is already in your box.');
     } else {
-      for (const f of files) await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f });
+      let already = 0;
+      for (const f of files) { const d = await (await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f })).json().catch(() => ({})); if (d.duplicate) already++; }
+      if (already) toast(already === files.length ? (already === 1 ? 'That one is already in your box.' : 'Those are already in your box.') : `${already} of those ${already === 1 ? 'was' : 'were'} already in your box.`);
     }
     ui.q = ''; ui.time = 'any'; ui.flags.clear();
     showHome();
@@ -279,7 +282,8 @@ async function showHome() {
     }
 
     // Anything added in the last 3 days (up to 3), newest first, so a new recipe has somewhere to land.
-    const fresh = tilesView ? all.filter((r) => Date.now() - r.createdAt < 3 * DAY).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3) : [];
+    const touched = (r) => Math.max(r.createdAt, r.resharedAt || 0);
+    const fresh = tilesView ? all.filter((r) => Date.now() - touched(r) < 3 * DAY).sort((a, b) => touched(b) - touched(a)).slice(0, 3) : [];
     $('fresh').hidden = !fresh.length;
     $('fresh').innerHTML = fresh.length ? '<h2 class="tsec">Just added</h2>' : '';
     for (const r of fresh) $('fresh').append(freshRow(r, draw));
@@ -337,7 +341,7 @@ function card(r, t = [], onFav, onDup) {
 // A compact row for the "Just added" strip on the home screen.
 function freshRow(r, redraw) {
   const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
-  const c = el(`<a class="jrow ${r.dup ? 'flagged' : ''}" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><b>${esc(r.title)}</b>${meta ? `<span>${esc(meta)}</span>` : ''}${r.dup ? '<span class="pill warn">Possible duplicate</span>' : ''}</div></a>`);
+  const c = el(`<a class="jrow ${r.dup ? 'flagged' : ''}" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><b>${esc(r.title)}</b>${meta ? `<span>${esc(meta)}</span>` : ''}${r.dup ? '<span class="pill warn">Possible duplicate</span>' : r.resharedAt && r.resharedAt > r.createdAt ? '<span class="pill">Already in your box</span>' : ''}</div></a>`);
   if (r.dup) c.onclick = (e) => { e.preventDefault(); askDuplicate(r, redraw); };
   return c;
 }
