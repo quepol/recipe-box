@@ -13,7 +13,7 @@ export const GROUPS = [
   { name: 'Beef, pork & fish', section: 'Dinner', icon: 'fish' },
   { name: 'Tofu & plant-based', section: 'Dinner', icon: 'leaf' },
   { name: 'Soups & stews', section: 'Dinner', icon: 'pot' },
-  { name: 'Pasta & rice', section: 'Dinner', icon: 'plate' },
+  { name: 'Pasta & rice', section: 'Dinner', icon: 'noodles' },
   { name: 'More dinners', section: 'Dinner', icon: 'plate' },
   { name: 'Brownies & bars', section: 'Sweets', icon: 'bars' },
   { name: 'Cakes & cheesecake', section: 'Sweets', icon: 'cake' },
