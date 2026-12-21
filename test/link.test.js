@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, duration, pageToRecipeText, decode, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
+import { cleanUrl, duration, pageToRecipeText, decode, sniffShared, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
 
 const throwsMsg = (fn, re) => assert.throws(fn, (e) => e instanceof LinkError && re.test(e.userMessage));
 
@@ -75,4 +75,16 @@ test('a recipe block with no ingredients or method is not trusted; the page text
 
 test('entities decode, and nonsense ones are left alone', () => {
   assert.equal(decode('&frac12; cup &amp; &#176;F &#x2013; &nope;'), '½ cup & °F – &nope;');
+});
+
+test('shared items are told apart: pictures, links in disguise, and the rest', () => {
+  const b = (...parts) => Uint8Array.from(Buffer.concat(parts.map((x) => Buffer.from(x, 'latin1'))));
+  assert.deepEqual(sniffShared(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0])), { image: true });
+  assert.deepEqual(sniffShared(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0])), { image: true });
+  assert.deepEqual(sniffShared(Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])), { image: true });
+  assert.deepEqual(sniffShared(b('https://example.com/pasta')), { link: 'https://example.com/pasta' });
+  assert.deepEqual(sniffShared(b('bplist00\xd1\x01\x02SURL\x5d', 'https://example.com/pasta', '\x08\x0b\x0f')), { link: 'https://example.com/pasta' });
+  assert.deepEqual(sniffShared(b('<?xml version="1.0"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist><dict><key>URL</key><string>https://example.com/soup</string></dict></plist>')), { link: 'https://example.com/soup' });
+  assert.ok(sniffShared(b('%PDF-1.4 https://example.com/inside-a-pdf')).unknown.includes('PDF'));
+  assert.match(sniffShared(b('\x00\x01 some binary with no address')).unknown, /KB starting/);
 });

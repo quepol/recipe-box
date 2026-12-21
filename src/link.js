@@ -178,3 +178,27 @@ export async function fetchImage(env, url) {
     return bytes.length >= 100 ? bytes : null;
   } catch { return null; }
 }
+
+// ---------- what did the Shortcut send? ----------
+// Shortcuts may wrap a shared link in a small file (a plain-text file, a saved-link .webloc, an XML or binary plist).
+const isImage = (b) =>
+  (b[0] === 0xff && b[1] === 0xd8) ||                                  // JPEG
+  (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || // PNG
+  (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) ||                 // GIF
+  (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57) || // WebP
+  (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) || // HEIC/AVIF
+  (b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0) || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && b[3] === 0x2a) || // TIFF
+  (b[0] === 0x42 && b[1] === 0x4d);                                    // BMP
+const NOT_A_PAGE = /apple\.com\/DTDs|w3\.org|schemas\.|ns\.adobe\.com/i;
+
+// { image: true }, or { link: 'https://…' } when the bytes carry a web address, or { unknown: 'short description' }.
+export function sniffShared(bytes) {
+  if (isImage(bytes)) return { image: true };
+  const head = bytes.subarray(0, 65536);
+  if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) return { unknown: `a PDF, ${Math.ceil(bytes.length / 1024)} KB` };
+  let text = '';
+  for (const c of head) text += String.fromCharCode(c);
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>\x00-\x1f\x7f-\xff]+/gi)) if (!NOT_A_PAGE.test(m[0])) return { link: m[0] };
+  const start = [...head.subarray(0, 6)].map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : '.')).join('');
+  return { unknown: `${Math.ceil(bytes.length / 1024)} KB starting "${start}"` };
+}

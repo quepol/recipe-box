@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, readRecipeFromText, ReaderError } from './reader.js';
-import { cleanUrl, fetchPage, pageToRecipeText, fetchImage, LinkError } from './link.js';
+import { cleanUrl, fetchPage, pageToRecipeText, fetchImage, sniffShared, LinkError } from './link.js';
 import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
@@ -217,6 +217,11 @@ export class Box extends DurableObject {
   // recommended; a multipart form (Shortcuts' "Form" mode) works too. Several
   // files in one multipart form are the pages of ONE recipe (e.g. ingredients
   // in one screenshot, method in the next), up to MAX_PAGES.
+  notAPicture(what) {
+    console.error('shared item was neither a picture nor a link:', what);
+    return json({ error: `That doesn't look like a picture or a link. (Received ${what}.)` }, 400);
+  }
+
   async upload(request) {
     let files = [];
     try {
@@ -226,13 +231,17 @@ export class Box extends DurableObject {
         files = await Promise.all(parts.slice(0, MAX_PAGES).map(async (p) => new Uint8Array(await p.arrayBuffer())));
         // No picture, but some text: the Shortcut shared a link.
         if (!files.length) { const t = values.find((v) => typeof v === 'string' && /https?:\/\//i.test(v)); if (t) return this.addLink(request, t); }
+        // A file that is really a link in disguise (a saved-link file, for example).
+        const odd = files.length === 1 ? sniffShared(files[0]) : { image: true };
+        if (odd?.link) return this.addLink(request, odd.link);
+        if (odd?.unknown && files[0].length >= 100) return this.notAPicture(odd.unknown);
       } else {
         const bytes = new Uint8Array(await request.arrayBuffer());
-        // A few characters of text with a web address in it is a shared link, not a picture.
-        if (bytes.length > 0 && bytes.length < 4096) {
-          let text = null;
-          try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { /* binary: a picture */ }
-          if (text !== null && /https?:\/\//i.test(text)) return this.addLink(request, text);
+        // Anything that is not a picture but carries a web address is a shared link.
+        if (bytes.length > 0) {
+          const kind = sniffShared(bytes);
+          if (kind?.link) return this.addLink(request, kind.link);
+          if (kind?.unknown && bytes.length >= 100) return this.notAPicture(kind.unknown);
         }
         files = [bytes];
       }
