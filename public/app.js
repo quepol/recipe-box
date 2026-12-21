@@ -122,6 +122,57 @@ function openFilters(onChange) {
   sheet.querySelector('#fshow').focus();
 }
 
+// "+ Add": photos or a link. Photos go straight to the picker; a link gets its own small form.
+function openAdd(pickPhotos, onAdded) {
+  const sc = el('<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="addq"></div></div>');
+  const sheet = sc.firstElementChild;
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  const head = (title) => `<div class="sheethead"><h2 id="addq">${title}</h2><button class="xbtn" id="ax" aria-label="Close">✕</button></div>`;
+  function choose() {
+    sheet.innerHTML = `${head('Add a recipe')}
+      <button class="btn solid" id="aphotos">Photos or screenshots</button>
+      <button class="btn" id="alink">From a link</button>`;
+    sheet.querySelector('#ax').onclick = close;
+    sheet.querySelector('#aphotos').onclick = () => { close(); pickPhotos(); };
+    sheet.querySelector('#alink').onclick = linkForm;
+  }
+  function linkForm() {
+    sheet.innerHTML = `${head('Add from a link')}
+      <label class="lbl" for="aurl">Recipe link</label>
+      <textarea id="aurl" rows="3" inputmode="url" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste the link to a recipe page"></textarea>
+      <p class="errtext" id="aerr" role="alert" hidden></p>
+      <button class="btn solid" id="aget">Get recipe</button>
+      <p class="note">Links from Instagram, TikTok and Facebook can't be read. For those, take a screenshot and use Photos or screenshots instead.</p>
+      <button class="link dlater" id="aback">Back</button>`;
+    const url = sheet.querySelector('#aurl'), err = sheet.querySelector('#aerr'), go = sheet.querySelector('#aget');
+    sheet.querySelector('#ax').onclick = close;
+    sheet.querySelector('#aback').onclick = choose;
+    const submit = async () => {
+      if (!url.value.trim()) { err.textContent = 'Paste a link to a recipe page.'; err.hidden = false; url.focus(); return; }
+      go.disabled = true; go.textContent = 'Getting…'; err.hidden = true;
+      try {
+        const res = await fetch('/api/recipes/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: url.value }) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "That didn't work. Check the link and try again.");
+        close();
+        toast(d.duplicate ? 'That recipe is already in your box.' : 'Adding recipe…');
+        onAdded();
+      } catch (e) {
+        err.textContent = e.message || "That didn't work. Check the link and try again."; err.hidden = false;
+        go.disabled = false; go.textContent = 'Get recipe';
+      }
+    };
+    go.onclick = submit;
+    url.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+    url.focus();
+  }
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+  choose();
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+}
+
 async function toggleFav(r, redraw) {
   r.favAt = r.favAt ? null : Date.now();
   redraw();
@@ -155,7 +206,8 @@ async function showHome() {
 
   const $ = (id) => app.querySelector('#' + id);
   if ($('back')) $('back').onclick = () => (location.hash = '');
-  if ($('add')) $('add').onclick = () => $('file').click();
+  const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
+  if ($('add')) $('add').onclick = () => openAdd(() => $('file').click(), afterAdd);
   if ($('refresh')) $('refresh').onclick = () => location.reload();
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
@@ -350,8 +402,9 @@ async function showRecipe(id) {
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
       ${r.source ? `<p class="meta" style="margin-top:1rem">From ${esc(r.source)}</p>` : ''}
-      <h2>${(r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>
-      ${Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
+      ${r.url ? `<p class="meta"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
+      ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
+      ${r.url && !r.pages ? '' : Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
       <div style="height:.3rem"></div>
       <button class="btn ${todayMade() ? 'on' : ''}" id="made" aria-pressed="${!!todayMade()}">${todayMade() ? '✓ Made it today' : r.madeAt ? 'I made this again' : 'I made this'}</button>
       ${todayMade() ? '<p class="meta">Nice. Tonight? will hold this one back for a while.</p>' : r.madeAt ? `<p class="meta">Last made ${esc(ago(r.madeAt))}</p>` : ''}

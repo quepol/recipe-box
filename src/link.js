@@ -1,0 +1,177 @@
+// Reading a recipe from a web link: fetch the page, pull out the recipe text.
+// Sites usually embed the recipe as structured data (schema.org JSON-LD); when
+// they do we hand just that to the reader, otherwise the visible page text.
+
+export class LinkError extends Error {
+  constructor(userMessage, detail) { super(detail || userMessage); this.userMessage = userMessage; }
+}
+
+const SOCIAL = /(^|\.)(instagram\.com|tiktok\.com|facebook\.com|fb\.com|fb\.watch|fb\.me|youtube\.com|youtu\.be|pinterest\.[a-z.]+|pin\.it|x\.com|twitter\.com|threads\.net)$/i;
+export const SOCIAL_MESSAGE = "Links from Instagram, TikTok, Facebook and similar apps can't be read. Take a screenshot instead.";
+const TRACKING = /^(utm_|fbclid|gclid|igshid|mc_|ref$|ref_|share)/i;
+
+// Returns a clean https URL, or throws LinkError with something she can act on.
+export function cleanUrl(input) {
+  let s = String(input || '').trim().split(/\s+/)[0] || '';
+  if (!s) throw new LinkError('Paste a link to a recipe page.');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch { throw new LinkError("That doesn't look like a link."); }
+  const host = u.hostname.toLowerCase();
+  if (!/^https?:$/.test(u.protocol) || !host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':') || /\.(local|internal|localhost)$/.test(host) || (u.port && !['80', '443'].includes(u.port))) {
+    throw new LinkError("That doesn't look like a link to a recipe page.");
+  }
+  if (SOCIAL.test(host)) throw new LinkError(SOCIAL_MESSAGE);
+  u.hash = '';
+  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  return u.toString();
+}
+
+// ---------- fetching ----------
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const MAX_BYTES = 3_000_000;
+
+async function readCapped(res, max) {
+  const reader = res.body.getReader();
+  const chunks = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { await reader.cancel().catch(() => {}); break; } // enough; the recipe is near the top
+    chunks.push(value);
+  }
+  const out = new Uint8Array(Math.min(n, max));
+  let off = 0;
+  for (const c of chunks) { out.set(c.subarray(0, Math.max(0, out.length - off)), off); off += c.length; }
+  return out;
+}
+
+// In tests (MOCK_AI) two made-up hosts stand in for the internet.
+const MOCK_PAGE = `<html><head><title>Lemon Ricotta Pancakes</title><meta property="og:image" content="https://recipes.test/pancakes.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Test Kitchen"},{"@type":"Recipe","name":"Lemon Ricotta Pancakes","description":"Light and tangy.","recipeYield":["4","4 servings"],"prepTime":"PT10M","cookTime":"PT15M","recipeIngredient":["1 cup ricotta","3/4 cup flour","2 eggs","1 lemon, zested","2 tbsp sugar"],"recipeInstructions":[{"@type":"HowToStep","text":"Whisk everything."},{"@type":"HowToSection","name":"Cook","itemListElement":[{"@type":"HowToStep","text":"Fry in butter until golden."}]}],"keywords":"breakfast, pancakes"}]}</script></head><body><p>x</p></body></html>`;
+
+export async function fetchPage(env, url) {
+  if (env.MOCK_AI) {
+    const host = new URL(url).hostname;
+    if (host === 'recipes.test') return { html: MOCK_PAGE, url };
+    if (host === 'blocked.test') throw new LinkError("That site won't let the app read it. Take a screenshot instead.");
+    throw new LinkError("That link didn't open.");
+  }
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml', 'accept-language': 'en-CA,en;q=0.9' },
+      redirect: 'follow', signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) {
+    throw new LinkError("That link didn't open. Check it and try again.", `fetch failed: ${e?.message || e}`);
+  }
+  if (res.status === 404 || res.status === 410) throw new LinkError("That page wasn't found. Check the link.");
+  if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429 || res.status === 451) {
+    throw new LinkError("That site won't let the app read it. Take a screenshot instead.", `HTTP ${res.status}`);
+  }
+  if (!res.ok) throw new LinkError("That link didn't open. Try again in a bit.", `HTTP ${res.status}`);
+  const type = res.headers.get('content-type') || '';
+  if (!/html|xml|text/i.test(type)) throw new LinkError("That link isn't a web page with a recipe on it.", `content-type ${type}`);
+  const bytes = await readCapped(res, MAX_BYTES);
+  return { html: new TextDecoder('utf-8').decode(bytes), url: res.url || url };
+}
+
+// ---------- understanding the page ----------
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', frac12: '½', frac14: '¼', frac34: '¾', deg: '°', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…' };
+export const decode = (s) => String(s).replace(/&(#x?[0-9a-f]+|[a-z0-9]+);/gi, (m, e) => {
+  if (e[0] === '#') {
+    const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+  }
+  return ENTITIES[e.toLowerCase()] ?? m;
+});
+const clean = (s) => decode(String(s ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+// "PT1H30M" -> "1 hr 30 min"
+export function duration(iso) {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/i.exec(String(iso || ''));
+  if (!m) return '';
+  const mins = (+m[1] || 0) * 1440 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  if (!mins) return '';
+  const h = Math.floor(mins / 60), r = mins % 60;
+  return [h && `${h} hr`, r && `${r} min`].filter(Boolean).join(' ');
+}
+
+const typeOf = (n) => [].concat(n?.['@type'] ?? []).map(String);
+function findRecipe(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 6) return null;
+  if (Array.isArray(node)) { for (const x of node) { const r = findRecipe(x, depth + 1); if (r) return r; } return null; }
+  if (typeOf(node).includes('Recipe')) return node;
+  for (const k of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'item']) { const r = findRecipe(node[k], depth + 1); if (r) return r; }
+  return null;
+}
+
+function steps(v) {
+  if (!v) return [];
+  if (typeof v === 'string') return v.split(/\n+/).map(clean).filter(Boolean);
+  if (Array.isArray(v)) return v.flatMap(steps);
+  if (v.itemListElement) return steps(v.itemListElement);
+  return steps(v.text || v.name);
+}
+const first = (v) => (Array.isArray(v) ? first(v[0]) : v && typeof v === 'object' ? v.url || v.contentUrl || '' : v || '');
+const list = (v) => [].concat(v ?? []).flatMap((x) => (typeof x === 'string' ? x.split(',') : [x?.name])).map((x) => clean(x)).filter(Boolean);
+
+export function jsonLdRecipe(html) {
+  const blocks = [...html.matchAll(/<script[^>]+type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const b of blocks) {
+    let data;
+    try { data = JSON.parse(decode(b[1]).trim()); } catch { try { data = JSON.parse(b[1].trim()); } catch { continue; } }
+    const r = findRecipe(data);
+    if (r) return r;
+  }
+  return null;
+}
+
+// What the reader gets: { text, image, title }
+export function pageToRecipeText(html, baseUrl) {
+  const meta = (p) => new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]*content=["']([^"']*)["']`, 'i').exec(html)?.[1]
+    || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${p}["']`, 'i').exec(html)?.[1] || '';
+  const abs = (u) => { try { return u ? new URL(decode(u), baseUrl).toString() : ''; } catch { return ''; } };
+  const r = jsonLdRecipe(html);
+  if (r) {
+    const ings = [].concat(r.recipeIngredient ?? r.ingredients ?? []).map(clean).filter(Boolean);
+    const how = steps(r.recipeInstructions);
+    if (ings.length && how.length) {
+      const yieldText = [].concat(r.recipeYield ?? []).map(String)[0] || '';
+      const lines = [
+        `Title: ${clean(r.name)}`,
+        r.description && `Description: ${clean(r.description)}`,
+        yieldText && `Yield: ${clean(yieldText)}`,
+        duration(r.prepTime) && `Prep time: ${duration(r.prepTime)}`,
+        duration(r.cookTime) && `Cook time: ${duration(r.cookTime)}`,
+        duration(r.totalTime) && `Total time: ${duration(r.totalTime)}`,
+        list(r.recipeCategory).length && `Category: ${list(r.recipeCategory).join(', ')}`,
+        list(r.keywords).length && `Keywords: ${list(r.keywords).join(', ')}`,
+        (r.suitableForDiet && list(r.suitableForDiet).length) && `Suitable for diet: ${list(r.suitableForDiet).map((d) => d.replace(/^.*\//, '')).join(', ')}`,
+        '\nIngredients:', ...ings.map((i) => `- ${i}`),
+        '\nInstructions:', ...how.map((s, i) => `${i + 1}. ${s}`),
+        r.recipeNotes && `\nNotes: ${clean(r.recipeNotes)}`,
+      ].filter(Boolean);
+      return { structured: true, text: lines.join('\n'), image: abs(first(r.image)) || abs(meta('og:image')), title: clean(r.name) };
+    }
+  }
+  const body = html
+    .replace(/<(script|style|noscript|svg|template|iframe|nav|footer|form)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|br)>|<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+  const text = decode(body).replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*/g, '\n').trim().slice(0, 24000);
+  return { structured: false, text, image: abs(meta('og:image')), title: clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '') };
+}
+
+export async function fetchImage(env, url) {
+  if (!url || env.MOCK_AI) return null;
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'image/*' }, redirect: 'follow', signal: AbortSignal.timeout(10000) });
+    if (!res.ok || !/^image\//i.test(res.headers.get('content-type') || '')) return null;
+    const bytes = await readCapped(res, 8_000_000);
+    return bytes.length >= 100 ? bytes : null;
+  } catch { return null; }
+}

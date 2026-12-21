@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
-import { readRecipe, ReaderError } from './reader.js';
+import { readRecipe, readRecipeFromText, ReaderError } from './reader.js';
+import { cleanUrl, fetchPage, pageToRecipeText, fetchImage, LinkError } from './link.js';
 import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
@@ -92,6 +93,7 @@ export class Box extends DurableObject {
 
     if (path === '/api/export' && request.method === 'GET') return this.exportAll();
     if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
+    if (path === '/api/recipes/link' && request.method === 'POST') return this.addLink(request);
 
     if (m && !m[1] && request.method === 'GET') {
       const rows = this.all();
@@ -182,10 +184,27 @@ export class Box extends DurableObject {
     for (const r of usable) {
       if (this.get(r.id)) { skipped++; continue; }
       const { id, createdAt, status, error, ...data } = r;
+      if (data.url && !/^https?:\/\//i.test(data.url)) delete data.url; // only ever a web address
       this.sql.exec('INSERT INTO recipes (id, created_at, status, error, hash, data) VALUES (?, ?, ?, ?, ?, ?)', id, createdAt, 'ready', null, null, JSON.stringify({ dupChecked: true, ...data, v: SCHEMA, restored: true }));
       added++;
     }
     return json({ added, skipped, ignored: list.length - usable.length });
+  }
+
+  // A link to a recipe page. Becomes a "Reading…" card like a screenshot does; the page is fetched in the background.
+  async addLink(request) {
+    let url;
+    try { url = cleanUrl((await request.json())?.url); } catch (e) {
+      return json({ error: e instanceof LinkError ? e.userMessage : "That doesn't look like a link." }, 400);
+    }
+    const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('url:' + url)));
+    const dupe = this.sql.exec('SELECT id FROM recipes WHERE hash = ?', hash).toArray()[0];
+    if (dupe) return json({ id: dupe.id, duplicate: true });
+    const id = hex(crypto.getRandomValues(new Uint8Array(6)));
+    this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
+    this.patch(id, { url, pages: 0 });
+    await this.kick();
+    return json({ id }, 201);
   }
 
   // The Shortcut and the in-app picker both POST an image. Raw bytes are
@@ -251,9 +270,60 @@ export class Box extends DurableObject {
       : { course: t.course, main: t.main, totalMinutes: t.totalMinutes, diet: t.diet, occasions: t.occasions };
   }
 
+  // Common to screenshots and links: store what the reader found.
+  async save(id, r, extra = {}) {
+    if (!r.is_recipe) {
+      return this.patch(id, { status: 'failed', error: r.problem || "This doesn't look like a recipe.", ...extra });
+    }
+    this.patch(id, {
+      status: 'ready',
+      error: null,
+      detail: '',
+      title: this.get(id)?.titleEdited ? this.get(id).title : tidyTitle(r.title),
+      description: r.description || '',
+      servings: r.servings || '',
+      prepTime: r.prep_time || '',
+      cookTime: r.cook_time || '',
+      ingredients: (r.ingredients || []).filter((g) => g.items?.length),
+      steps: r.steps || [],
+      notes: r.notes || '',
+      source: r.source || '',
+      incomplete: !!r.incomplete,
+      v: SCHEMA,
+      ...extra,
+      ...this.tagsFor(id, r),
+    });
+    this.checkDup(id);
+  }
+
+  async readLink(id, cur) {
+    const { html, url } = await fetchPage(this.env, cur.url);
+    const page = pageToRecipeText(html, url);
+    if (page.text.length < 150) throw new LinkError("I couldn't find a recipe on that page. Take a screenshot instead.", 'page text too short');
+    const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url });
+    if (!r.is_recipe) {
+      return this.patch(id, { status: 'failed', error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
+    }
+    const host = new URL(cur.url).hostname.replace(/^(www|m)\./, '');
+    await this.save(id, r, { source: r.source || host });
+    // The page's photo, if it has one and we haven't kept one already. Never fails the recipe.
+    if (!this.getImage(id, 'thumb')) {
+      const bytes = await fetchImage(this.env, page.image);
+      if (bytes) {
+        try {
+          const st = await makeStored(this.env, bytes);
+          this.putImage(id, 'full', st.full); this.putImage(id, 'thumb', st.thumb);
+          this.patch(id, { pages: 1 });
+        } catch (e) { console.error('page photo skipped', e?.message || e); }
+      }
+    }
+  }
+
   async read(id) {
     try {
-      const pages = this.get(id)?.pages || 1;
+      const cur = this.get(id);
+      if (cur?.url) return await this.readLink(id, cur);
+      const pages = cur?.pages || 1;
       const slices = [];
       for (let i = 0; i < pages; i++) {
         const img = this.getImage(id, i === 0 ? 'full' : `full${i}`);
@@ -261,33 +331,12 @@ export class Box extends DurableObject {
         slices.push(...(await sliceForReading(this.env, img, { maxSlices: Math.max(2, Math.floor(10 / pages)) })));
       }
       console.log(`reading ${id}: ${slices.length} slice(s), ${slices.map((b) => b.length).join(', ')} bytes`);
-      const r = await readRecipe(this.env, slices);
-      if (!r.is_recipe) {
-        return this.patch(id, { status: 'failed', error: r.problem || "This doesn't look like a recipe." });
-      }
-      this.patch(id, {
-        status: 'ready',
-        error: null,
-        detail: '',
-        title: this.get(id)?.titleEdited ? this.get(id).title : tidyTitle(r.title),
-        description: r.description || '',
-        servings: r.servings || '',
-        prepTime: r.prep_time || '',
-        cookTime: r.cook_time || '',
-        ingredients: (r.ingredients || []).filter((g) => g.items?.length),
-        steps: r.steps || [],
-        notes: r.notes || '',
-        source: r.source || '',
-        incomplete: !!r.incomplete,
-        v: SCHEMA,
-        ...this.tagsFor(id, r),
-      });
-      this.checkDup(id);
+      await this.save(id, await readRecipe(this.env, slices));
     } catch (e) {
       console.error('read failed', id, e?.message || e);
       this.patch(id, {
         status: 'failed',
-        error: e instanceof ReaderError && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again.",
+        error: (e instanceof ReaderError || e instanceof LinkError) && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again.",
         detail: String(e?.message || e).slice(0, 300), // technical reason, shown small on the card
       });
     }

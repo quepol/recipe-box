@@ -128,3 +128,52 @@ async function mock(slices) {
   for (const b of slices[0].slice(0, 4000)) h = (h * 31 + b) | 0;
   return { is_recipe: true, notes: '', incomplete: false, ...SAMPLES[Math.abs(h) % SAMPLES.length] };
 }
+
+// ---------- recipes from web pages ----------
+const SYSTEM_TEXT = `You turn the text of a recipe web page into a clean recipe card for a home cook.
+The text is either the recipe's structured data (Title, Yield, Ingredients, Instructions) or the visible text of the whole page, which may include ads, comments, navigation and a long story before the recipe.
+- Transcribe faithfully. Never invent quantities, ingredients, temperatures or steps that are not in the text.
+- The title is only the dish's name. Drop site names and taglines such as "- Allrecipes".
+- Ignore ads, comments, newsletter prompts and navigation. Skip the blog story; keep tips and storage notes in notes.
+- Keep the author's units. Put the quantity first in each ingredient. Use ingredient groups (sections) only when the page has sub-headings.
+- Split a paragraph of instructions into separate steps when natural.
+- If the text does not contain a recipe (a home page, an article, a blocked or empty page), set is_recipe to false and say what it is in one short sentence.
+- Dietary labels (diet) must be stated in the text. Do not infer them.
+- Set source to the website's name if it is clear from the text; otherwise leave it empty.
+Always respond by calling the save_recipe tool. Do not reply with plain text.`;
+
+export async function readRecipeFromText(env, { text, url }) {
+  if (env.MOCK_AI) return mockText(text);
+  if (!env.ANTHROPIC_API_KEY) throw new ReaderError('ANTHROPIC_API_KEY not set', 'The recipe reader is not set up yet.');
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: env.RECIPE_MODEL || MODEL_DEFAULT,
+      max_tokens: 4096,
+      system: SYSTEM_TEXT,
+      tools: [TOOL],
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: `Page address: ${url}\n\n<page_text>\n${text}\n</page_text>\n\nRead the recipe on this page and save it.` }],
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const friendly = res.status === 401 || res.status === 403 ? 'The recipe reader has a key problem. Tell Hillary.' : undefined;
+    throw new ReaderError(`Anthropic ${res.status}: ${body.slice(0, 300)}`, friendly);
+  }
+  const data = await res.json();
+  const use = data.content?.find((b) => b.type === 'tool_use');
+  if (!use) throw new ReaderError(`model did not call save_recipe (stop_reason: ${data.stop_reason})`);
+  return use.input;
+}
+
+// Tests: the made-up page has a "Title:" line; anything else reads as not a recipe.
+async function mockText(text) {
+  await new Promise((r) => setTimeout(r, 600));
+  const title = /^Title: (.+)$/m.exec(text)?.[1];
+  if (!title) return { is_recipe: false, problem: 'That page is not a recipe.' };
+  const ing = [...text.matchAll(/^- (.+)$/gm)].map((m) => m[1]);
+  const steps = [...text.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]);
+  return { is_recipe: true, title, description: '', servings: '4', prep_time: '10 min', cook_time: '15 min', ingredients: [{ section: '', items: ing }], steps, notes: '', source: '', incomplete: false, course: 'Breakfast', main_ingredient: 'Pancakes', total_minutes: 25, diet: [], occasions: [] };
+}

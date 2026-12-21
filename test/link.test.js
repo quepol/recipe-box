@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanUrl, duration, pageToRecipeText, decode, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
+
+const throwsMsg = (fn, re) => assert.throws(fn, (e) => e instanceof LinkError && re.test(e.userMessage));
+
+test('links are tidied: scheme added, tracking removed, fragment dropped', () => {
+  assert.equal(cleanUrl('  bbc.co.uk/food/recipes/cake?utm_source=x&id=7#top  '), 'https://bbc.co.uk/food/recipes/cake?id=7');
+  assert.equal(cleanUrl('https://www.example.com/a b'), 'https://www.example.com/a');
+  assert.equal(cleanUrl('http://example.com/r'), 'http://example.com/r');
+});
+
+test('social apps and nonsense are refused with something she can act on', () => {
+  for (const u of ['https://www.instagram.com/reel/abc', 'https://vm.tiktok.com/xyz', 'https://m.facebook.com/x', 'https://youtu.be/1', 'https://pin.it/abc']) throwsMsg(() => cleanUrl(u), /screenshot/);
+  assert.equal(SOCIAL_MESSAGE.includes('Instagram'), true);
+  for (const u of ['', '   ', 'hello', 'http://localhost/x', 'http://192.168.1.5/x', 'ftp://example.com/x', 'https://example.com:8080/x', 'https://printer.local/x']) throwsMsg(() => cleanUrl(u), /link|Paste/);
+});
+
+test('ISO durations become plain words', () => {
+  assert.equal(duration('PT1H30M'), '1 hr 30 min');
+  assert.equal(duration('PT45M'), '45 min');
+  assert.equal(duration('P0DT2H'), '2 hr');
+  assert.equal(duration('PT0M'), '');
+  assert.equal(duration(undefined), '');
+});
+
+const ld = (obj) => `<html><head><title>x</title><script type="application/ld+json">${JSON.stringify(obj)}</script></head><body></body></html>`;
+
+test('structured recipe data is found in a graph and turned into plain text', () => {
+  const html = ld({ '@context': 'https://schema.org', '@graph': [{ '@type': 'Organization', name: 'Site' }, {
+    '@type': ['Recipe'], name: 'Coffee &amp; Praline Cake', recipeYield: ['12', '12 slices'], prepTime: 'PT30M', cookTime: 'PT1H', image: { '@type': 'ImageObject', url: '/img/cake.jpg' },
+    recipeIngredient: ['200g butter', '4 eggs'], keywords: 'cake, coffee',
+    recipeInstructions: [{ '@type': 'HowToStep', text: 'Beat the butter.' }, { '@type': 'HowToSection', name: 'Bake', itemListElement: [{ '@type': 'HowToStep', text: 'Bake 1 hr.' }] }],
+  }] });
+  const p = pageToRecipeText(html, 'https://example.com/cake');
+  assert.equal(p.structured, true);
+  assert.equal(p.image, 'https://example.com/img/cake.jpg');
+  assert.match(p.text, /Title: Coffee & Praline Cake/);
+  assert.match(p.text, /Yield: 12\n/);
+  assert.match(p.text, /Prep time: 30 min/);
+  assert.match(p.text, /Cook time: 1 hr/);
+  assert.match(p.text, /- 200g butter\n- 4 eggs/);
+  assert.match(p.text, /1\. Beat the butter\.\n2\. Bake 1 hr\./);
+});
+
+test('instructions as one string are split into steps; a bad block is skipped', () => {
+  const html = `<script type="application/ld+json">{not json</script>` + ld({ '@type': 'Recipe', name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Slice the bread.\nToast it.' });
+  const p = pageToRecipeText(html, 'https://example.com/');
+  assert.equal(p.structured, true);
+  assert.match(p.text, /1\. Slice the bread\.\n2\. Toast it\./);
+});
+
+test('a page with no structured recipe falls back to its visible text, without scripts or markup', () => {
+  const html = `<html><head><title>Best Soup | Blog</title><meta property="og:image" content="https://example.com/soup.jpg"><style>.a{}</style></head>
+    <body><nav>Menu Home</nav><h1>Best Soup</h1><p>Ingredients</p><ul><li>2 carrots</li><li>1 onion</li></ul><script>var secret = 1;</script><p>Fish &amp; chips are not soup.</p></body></html>`;
+  const p = pageToRecipeText(html, 'https://example.com/soup');
+  assert.equal(p.structured, false);
+  assert.equal(p.image, 'https://example.com/soup.jpg');
+  assert.equal(p.title, 'Best Soup | Blog');
+  assert.match(p.text, /2 carrots/);
+  assert.match(p.text, /Fish & chips/);
+  assert.doesNotMatch(p.text, /secret|Menu Home|<|\.a\{/);
+});
+
+test('a recipe block with no ingredients or method is not trusted; the page text is used instead', () => {
+  const p = pageToRecipeText(ld({ '@type': 'Recipe', name: 'Empty' }) + '<p>Some page text about empty things.</p>', 'https://example.com/');
+  assert.equal(p.structured, false);
+});
+
+test('entities decode, and nonsense ones are left alone', () => {
+  assert.equal(decode('&frac12; cup &amp; &#176;F &#x2013; &nope;'), '½ cup & °F – &nope;');
+});
