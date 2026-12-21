@@ -17,7 +17,7 @@ async function api(path, opts) {
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', course: 'All', flags: new Set(), open: false, scroll: 0, tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, time: 'any', flags: new Set(), scroll: 0, backTo: '', tonight: { time: 'any', page: 0 } };
 let recipes = [];
 let timer, wakeLock;
 const stopPolling = () => clearTimeout(timer);
@@ -28,48 +28,107 @@ const ready = () => recipes.filter((r) => r.status === 'ready');
 const hay = (r) => (r._hay ||= [r.title, r.main, r.course, ...r.diet, ...r.occasions, ...r.ing].filter(Boolean).map((s) => s.toLowerCase()));
 const terms = () => ui.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
+const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hour']];
+const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
+// cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
+const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : r.course === ui.cat);
+const catPool = () => ready().filter(inCat);
+const timeOk = (r) => ui.time === 'any' || (r.totalMinutes && r.totalMinutes <= (ui.time === 'quick' ? 30 : 75));
+
+// Only tags she actually has (within where she is) are offered.
 function flagDefs() {
-  const list = ready();
+  const list = catPool();
   const defs = [];
-  if (list.some((r) => r.totalMinutes && r.totalMinutes <= 30)) defs.push({ key: 'Quick', label: 'Quick, 30 min or less', test: (r) => r.totalMinutes && r.totalMinutes <= 30 });
-  for (const o of OCCASIONS) if (list.some((r) => r.occasions.includes(o))) defs.push({ key: o, label: o, test: (r) => r.occasions.includes(o) });
-  for (const d of DIETS) if (list.some((r) => r.diet.includes(d))) defs.push({ key: d, label: d, test: (r) => r.diet.includes(d) });
+  for (const o of OCCASIONS) if (list.some((r) => r.occasions.includes(o))) defs.push({ key: o, label: o, group: 'Season', test: (r) => r.occasions.includes(o) });
+  for (const d of DIETS) if (list.some((r) => r.diet.includes(d))) defs.push({ key: d, label: d, group: 'Dietary', test: (r) => r.diet.includes(d) });
   return defs;
 }
 
 function matches() {
   const t = terms();
   const defs = flagDefs().filter((d) => ui.flags.has(d.key));
-  return ready().filter((r) =>
-    t.every((x) => hay(r).some((h) => h.includes(x))) &&
-    (ui.course === 'All' || r.course === ui.course) &&
-    defs.every((d) => d.test(r)));
+  return catPool().filter((r) =>
+    t.every((x) => hay(r).some((h) => h.includes(x))) && timeOk(r) && defs.every((d) => d.test(r)));
 }
 
-function topMains() {
-  const n = {};
-  for (const r of ready()) if (r.main) n[r.main.toLowerCase()] = (n[r.main.toLowerCase()] || 0) + 1;
-  return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e[0]);
+function setCat(cat) {
+  if (ui.cat !== cat) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); ui.scroll = 0; }
+  ui.cat = cat;
+}
+
+const heartSvg = (on) => `<svg class="hrt" viewBox="0 0 32 32" aria-hidden="true" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M16 27C6 20 4 14 4 10.5A6 6 0 0 1 16 8a6 6 0 0 1 12 2.5C28 14 26 20 16 27Z"/></svg>`;
+const ICONS = {
+  Favourites: '<path d="M16 27C6 20 4 14 4 10.5A6 6 0 0 1 16 8a6 6 0 0 1 12 2.5C28 14 26 20 16 27Z" fill="currentColor"/>',
+  Dinner: '<circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="5"/>',
+  Breakfast: '<path d="M5 24h22M9 24a7 7 0 0 1 14 0M16 8v4M6.5 13.5l2.5 2.5M25.5 13.5L23 16"/>',
+  Sweets: '<path d="M8 16h16l-2 11H10zM8 16a8 6 0 0 1 16 0M16 6v4"/>',
+  'Sides & snacks': '<path d="M4 15h24a12 12 0 0 1-24 0zM11 10c0-3 3-3 3-6M19 10c0-3 3-3 3-6"/>',
+  Drinks: '<path d="M9 5h14l-2 22H11zM10 13h12"/>',
+  Everything: '<rect x="5" y="5" width="9" height="9" rx="2"/><rect x="18" y="5" width="9" height="9" rx="2"/><rect x="5" y="18" width="9" height="9" rx="2"/><rect x="18" y="18" width="9" height="9" rx="2"/>',
+};
+const tileIcon = (name) => `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.Dinner}</svg>`;
+
+// The filter sheet: how long, dietary, season. Changes apply to the list behind it as she taps.
+function openFilters(onChange) {
+  const sc = el('<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Filter"></div></div>');
+  const sheet = sc.firstElementChild;
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  function paint() {
+    const defs = flagDefs();
+    const hasTime = catPool().some((r) => r.totalMinutes);
+    const group = (name) => {
+      const d = defs.filter((x) => x.group === name);
+      return d.length ? `<div class="fgroup"><h3>${name}</h3><div class="chips">${d.map((x) => `<button class="chip ${ui.flags.has(x.key) ? 'on' : ''}" aria-pressed="${ui.flags.has(x.key)}" data-flag="${esc(x.key)}">${ui.flags.has(x.key) ? '✓ ' : ''}${esc(x.label)}</button>`).join('')}</div></div>` : '';
+    };
+    const n = matches().length;
+    sheet.innerHTML = `<div class="grab"></div>
+      <div class="sheethead"><h2>Filter</h2><button class="link" id="fclear">Clear all</button></div>
+      ${hasTime ? `<div class="fgroup"><h3>How long</h3><div class="chips">${TIMES.map(([k, l]) => `<button class="chip ${ui.time === k ? 'on' : ''}" aria-pressed="${ui.time === k}" data-time="${k}">${l}</button>`).join('')}</div></div>` : ''}
+      ${group('Dietary')}${group('Season')}
+      ${!hasTime && !defs.length ? '<p class="meta">Nothing to filter by yet. Tags show up as recipes are added.</p>' : ''}
+      <button class="btn solid" id="fshow">Show ${n} ${n === 1 ? 'recipe' : 'recipes'}</button>`;
+    sheet.querySelectorAll('[data-time]').forEach((b) => (b.onclick = () => { ui.time = b.dataset.time; onChange(); paint(); }));
+    sheet.querySelectorAll('[data-flag]').forEach((b) => (b.onclick = () => { ui.flags.has(b.dataset.flag) ? ui.flags.delete(b.dataset.flag) : ui.flags.add(b.dataset.flag); onChange(); paint(); }));
+    sheet.querySelector('#fclear').onclick = () => { ui.time = 'any'; ui.flags.clear(); onChange(); paint(); };
+    sheet.querySelector('#fshow').onclick = close;
+  }
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  paint();
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+  sheet.querySelector('#fshow').focus();
+}
+
+async function toggleFav(r, redraw) {
+  r.favAt = r.favAt ? null : Date.now();
+  redraw();
+  await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt });
 }
 
 // ---------- home ----------
 async function showHome() {
   stopPolling(); releaseWake();
   recipes = await api('/api/recipes');
+  const inCatView = ui.cat !== null;
+  const title = ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
-    <div class="top"><h1>Recipe Box</h1><button class="add" id="add">+ Add</button></div>
+    ${inCatView ? '<button class="back" id="back">‹ Recipe Box</button>' : ''}
+    <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
-    <a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>
-    <div class="searchbox"><input id="q" type="search" placeholder="Search recipes or ingredients" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
-    <div class="try" id="try"></div>
-    <div class="chips" id="chips"></div>
-    <button class="narrow" id="narrow"></button>
-    <div class="chips" id="flags"></div>
+    ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
+    <div class="searchrow">
+      <div class="searchbox"><input id="q" type="search" placeholder="${inCatView && ui.cat !== 'Everything' ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
+      <button class="filterbtn" id="filt" aria-label="Filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="badge" id="badge" hidden></span></button>
+    </div>
+    <div class="chips" id="active"></div>
     <div class="count" id="count"></div>
+    <div id="status" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>`;
 
   const $ = (id) => app.querySelector('#' + id);
-  $('add').onclick = () => $('file').click();
+  if ($('back')) $('back').onclick = () => (location.hash = '');
+  if ($('add')) $('add').onclick = () => $('file').click();
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;
@@ -84,58 +143,67 @@ async function showHome() {
     } else {
       for (const f of files) await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f });
     }
-    ui.course = 'All'; ui.flags.clear(); ui.q = '';
+    ui.q = ''; ui.time = 'any'; ui.flags.clear();
     showHome();
   };
   $('q').oninput = (e) => { ui.q = e.target.value; draw(); };
   $('qclear').onclick = () => { ui.q = ''; $('q').value = ''; draw(); $('q').focus(); };
-  $('narrow').onclick = () => { ui.open = !ui.open; draw(); };
+  $('filt').onclick = () => openFilters(draw);
   $('list').addEventListener('click', () => { ui.scroll = window.scrollY; });
+  $('tiles').addEventListener('click', () => { ui.scroll = 0; });
 
   function draw() {
-    const list = ready();
+    const all = ready();
+    const pool = catPool();
     const defs = flagDefs();
     for (const key of [...ui.flags]) if (!defs.some((d) => d.key === key)) ui.flags.delete(key);
     const shown = matches();
     const t = terms();
-    const filtering = t.length > 0 || ui.course !== 'All' || ui.flags.size > 0;
+    const nFilters = (ui.time !== 'any' ? 1 : 0) + ui.flags.size;
+    const filtering = t.length > 0 || nFilters > 0;
+    const tilesView = ui.cat === null && !filtering;
 
     $('qclear').hidden = ui.q === '';
+    $('filt').hidden = all.length === 0;
+    $('filt').classList.toggle('on', nFilters > 0);
+    $('filt').setAttribute('aria-label', nFilters ? `Filter, ${nFilters} on` : 'Filter');
+    $('badge').hidden = nFilters === 0; $('badge').textContent = nFilters;
 
-    // "Try: chicken, pasta, salmon" from what is actually in her box
-    const tr = $('try');
-    const mains = topMains();
-    tr.hidden = t.length > 0 || mains.length === 0;
-    tr.innerHTML = mains.length ? 'Try:' + mains.map((m, i) => `<span><button data-try="${esc(m)}">${esc(m)}</button>${i < mains.length - 1 ? ',' : ''}</span>`).join('') : '';
-    tr.querySelectorAll('[data-try]').forEach((b) => (b.onclick = () => { ui.q = b.dataset.try; $('q').value = ui.q; draw(); }));
+    // what is switched on, each one removable
+    const active = [...(ui.time !== 'any' ? [['time', timeLabel(ui.time)]] : []), ...[...ui.flags].map((f) => [f, f])];
+    $('active').hidden = active.length === 0;
+    $('active').innerHTML = active.map(([k, l]) => `<button class="chip on" data-x="${esc(k)}" aria-label="Remove ${esc(l)}">${esc(l)} ✕</button>`).join('');
+    $('active').querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { b.dataset.x === 'time' ? (ui.time = 'any') : ui.flags.delete(b.dataset.x); draw(); }));
 
-    // meal chips: only meals she actually has
-    const courses = COURSES.filter((c) => list.some((r) => r.course === c));
-    $('chips').hidden = list.length === 0;
-    $('chips').innerHTML = [['All', list.length], ...courses.map((c) => [c, list.filter((r) => r.course === c).length])]
-      .map(([c, n]) => `<button class="chip ${ui.course === c ? 'on' : ''}" data-course="${esc(c)}">${esc(c)} <small>${n}</small></button>`).join('');
-    $('chips').querySelectorAll('[data-course]').forEach((b) => (b.onclick = () => { ui.course = b.dataset.course; draw(); }));
+    $('count').hidden = tilesView || all.length === 0;
+    $('count').innerHTML = `<span>${filtering ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !filtering ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
+    if (filtering) $('clear').onclick = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
 
-    // narrow down by tag (drawer)
-    $('narrow').hidden = defs.length === 0;
-    $('narrow').setAttribute('aria-expanded', ui.open);
-    $('narrow').innerHTML = `<span>${ui.flags.size ? 'Narrowed by: ' + esc([...ui.flags].map((f) => f.split(',')[0]).join(', ')) : 'Narrow down by tag'}</span><span>${ui.open ? '▴' : '▾'}</span>`;
-    $('flags').hidden = !ui.open || defs.length === 0;
-    $('flags').innerHTML = defs.map((d) => `<button class="chip ${ui.flags.has(d.key) ? 'on' : ''}" aria-pressed="${ui.flags.has(d.key)}" data-flag="${esc(d.key)}">${esc(d.label)}</button>`).join('');
-    $('flags').querySelectorAll('[data-flag]').forEach((b) => (b.onclick = () => { ui.flags.has(b.dataset.flag) ? ui.flags.delete(b.dataset.flag) : ui.flags.add(b.dataset.flag); draw(); }));
+    // recipes still being read, or that failed, sit on top when nothing is filtered
+    const st = $('status');
+    st.innerHTML = '';
+    if (!filtering && (ui.cat === null || ui.cat === 'Everything')) for (const r of recipes.filter((r) => r.status !== 'ready')) st.append(statusCard(r));
 
-    $('count').innerHTML = `<span>${shown.length} ${shown.length === 1 ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
-    if (filtering) $('clear').onclick = () => { ui.q = ''; ui.course = 'All'; ui.flags.clear(); $('q').value = ''; draw(); };
-    $('count').hidden = list.length === 0;
+    // category tiles
+    const tiles = $('tiles');
+    tiles.hidden = !tilesView || all.length === 0;
+    if (!tiles.hidden) {
+      const courses = COURSES.filter((c) => all.some((r) => r.course === c));
+      const rows = [['Favourites', all.filter((r) => r.favAt).length], ...courses.map((c) => [c, all.filter((r) => r.course === c).length]), ['Everything', all.length]];
+      tiles.innerHTML = rows.map(([name, n]) => `<a class="tile ${name === 'Everything' ? 'wide' : ''}" href="#/in/${encodeURIComponent(name)}">
+        <span class="ti">${tileIcon(name)}</span><span class="tn">${esc(name === 'Everything' ? 'All recipes' : name)}</span><span class="tc">${n}</span></a>`).join('');
+    }
 
     const box = $('list');
     box.innerHTML = '';
     if (!recipes.length) {
       box.append(el(`<div class="empty"><p><b>No recipes yet.</b></p><p>Take a screenshot of a recipe, tap the preview, tap Share, then tap <b>Recipe Box</b>.</p></div>`));
     }
-    if (!filtering) for (const r of recipes.filter((r) => r.status !== 'ready')) box.append(statusCard(r));
-    if (list.length && !shown.length) box.append(el(`<div class="empty"><p>Nothing matches. Try fewer filters.</p></div>`));
-    for (const r of shown) box.append(card(r, t));
+    if (!tilesView) {
+      if (ui.cat === 'Favourites' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>No favourites yet.</b></p><p>Tap the heart on a recipe to keep it here.</p></div>`));
+      else if (!shown.length) box.append(el(`<div class="empty"><p>Nothing matches. Try fewer filters.</p></div>`));
+      for (const r of shown) box.append(card(r, t, () => toggleFav(r, draw)));
+    }
   }
   draw();
   if (ui.scroll) { window.scrollTo(0, ui.scroll); ui.scroll = 0; }
@@ -159,12 +227,14 @@ function statusCard(r) {
   return c;
 }
 
-function card(r, t = []) {
+function card(r, t = [], onFav) {
   const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
   const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => n.includes(x))))].slice(0, 3) : [];
   const pills = [...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
-  return el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
-    ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><span class="chev">›</span></a>`);
+  const c = el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
+    ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button></a>`);
+  c.querySelector('.heart').onclick = (e) => { e.preventDefault(); e.stopPropagation(); onFav(); };
+  return c;
 }
 
 // ---------- tonight ----------
@@ -230,13 +300,14 @@ async function showRecipe(id) {
     const chip = (label, on, attr) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" ${attr}>${esc(label)}</button>`;
 
     app.innerHTML = `
-      <button class="back" id="back">‹ All recipes</button>
+      <button class="back" id="back">‹ Back</button>
       <h1>${esc(r.title)}</h1>
+      <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button></div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<span class="pill diet big">${esc(d)}</span>`).join('')}</div>` : ''}
       ${r.incomplete ? `<div class="banner">Part of this recipe looked cut off in the screenshot. Check the original below.</div>` : ''}
-      <h2>Ingredients</h2>${ingredients}
+      <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
@@ -258,7 +329,21 @@ async function showRecipe(id) {
       <div style="margin-top:1.2rem"><button class="btn quiet" id="del">Delete this recipe</button></div>`;
 
     const $ = (s) => app.querySelector(s);
-    $('#back').onclick = () => (location.hash = '');
+    $('#back').onclick = () => (location.hash = ui.backTo || '');
+    $('#editTitle').onclick = async () => {
+      const t = await askTitle(r.title);
+      if (t == null || t === r.title) return;
+      const res = await fetch(`/api/recipes/${r.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: t }) });
+      if (!res.ok) return toast((await res.json().catch(() => ({}))).error || 'Couldn’t save that.');
+      r = await res.json(); render();
+    };
+    $('#copy').onclick = async () => {
+      const text = [r.title, '', ...r.ingredients.flatMap((g) => [...(g.section ? ['', g.section] : []), ...g.items])].join('\n');
+      const ok = await copyText(text);
+      $('#copy').textContent = ok ? 'Copied ✓' : 'Couldn’t copy';
+      setTimeout(() => { const b = app.querySelector('#copy'); if (b) b.textContent = 'Copy list'; }, 2000);
+    };
+    $('#fav').onclick = async () => { r.favAt = r.favAt ? null : Date.now(); render(); await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt }); };
     app.querySelectorAll('.row').forEach((b) => (b.onclick = () => {
       b.classList.toggle('done'); b.setAttribute('aria-pressed', b.classList.contains('done'));
       b.querySelector('.box').textContent = b.classList.contains('done') ? '✓' : '';
@@ -281,6 +366,31 @@ async function showRecipe(id) {
   window.scrollTo(0, 0);
 }
 
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  ta.remove(); return ok;
+}
+
+// Rename dialog. Sits near the top so the keyboard never covers it. Resolves the new title, or null if cancelled.
+function askTitle(current) {
+  return new Promise((resolve) => {
+    const d = el(`<div class="scrim top"><form class="ask" role="dialog" aria-modal="true" aria-labelledby="tq">
+      <h2 id="tq">Edit title</h2>
+      <input id="ttl" type="text" value="${esc(current)}" maxlength="200" autocomplete="off" aria-label="Title">
+      <p class="meta">Fix a typo, or rename it to something you will remember.</p>
+      <div class="two"><button type="button" class="btn quiet" data-a="no">Cancel</button><button class="btn solid" data-a="yes">Save</button></div></form></div>`);
+    const done = (v) => { d.remove(); resolve(v); };
+    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); done(d.querySelector('#ttl').value.trim() || null); };
+    d.onclick = (e) => { if (e.target === d || e.target.dataset?.a === 'no') done(null); };
+    document.body.append(d);
+    const i = d.querySelector('#ttl'); i.focus(); i.select();
+  });
+}
+
 // Big, plain question shown when she picks 2 or 3 photos at once. Resolves true for "one recipe".
 function askOneRecipe(n) {
   return new Promise((resolve) => {
@@ -300,12 +410,18 @@ function toast(msg) {
   document.body.append(t); setTimeout(() => t.remove(), 2500);
 }
 
+let lastHash = '';
+const isRecipeHash = (h) => /^#\/[0-9a-f]{12}$/.test(h);
 function route() {
-  const m = /^#\/(\w+)/.exec(location.hash);
-  if (m && m[1] === 'tonight') showTonight();
-  else if (m) showRecipe(m[1]);
-  else showHome();
+  const h = location.hash;
+  const cat = /^#\/in\/(.+)$/.exec(h);
+  if (isRecipeHash(h) && !isRecipeHash(lastHash)) ui.backTo = lastHash; // so Back returns to the list she came from
+  lastHash = h;
+  if (cat) { setCat(decodeURIComponent(cat[1])); showHome(); }
+  else if (h === '#/tonight') showTonight();
+  else if (isRecipeHash(h)) showRecipe(h.slice(2));
+  else { setCat(null); showHome(); }
 }
 addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !location.hash) showHome(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/in\/.*)?$/.test(location.hash)) showHome(); });
 route();

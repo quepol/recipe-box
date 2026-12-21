@@ -63,7 +63,7 @@ export class Box extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made)?$/.exec(path);
+    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav)?$/.exec(path);
 
     if (m && !m[1] && request.method === 'GET') return json(this.all().map(summary));
     if (m && !m[1] && request.method === 'POST') return this.upload(request);
@@ -84,14 +84,29 @@ export class Box extends DurableObject {
       this.patch(m[1], { madeAt: made === false ? null : Date.now() });
       return json({ ok: true, madeAt: this.get(m[1]).madeAt });
     }
+    if (m?.[1] && m[2] === '/fav' && request.method === 'POST') {
+      if (!this.get(m[1])) return json({ error: 'not found' }, 404);
+      const { fav } = await request.json().catch(() => ({ fav: true }));
+      this.patch(m[1], { favAt: fav === false ? null : Date.now() });
+      return json({ ok: true, favAt: this.get(m[1]).favAt });
+    }
     if (m?.[1] && !m[2] && request.method === 'PATCH') {
       const r = this.get(m[1]);
       if (!r) return json({ error: 'not found' }, 404);
       const body = await request.json().catch(() => ({}));
       if ('course' in body && !COURSES.includes(body.course)) return json({ error: 'unknown course' }, 400);
-      const t = cleanTags({ ...r, ...body });
-      // Only the fields a person may change; everything else the reader owns.
-      this.patch(m[1], { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
+      const edit = {};
+      if ('title' in body) {
+        const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (!title) return json({ error: 'The title can’t be empty.' }, 400);
+        Object.assign(edit, { title, titleEdited: true }); // a re-read keeps her wording
+      }
+      if (['course', 'diet', 'occasions'].some((k) => k in body)) {
+        const t = cleanTags({ ...r, ...body });
+        // Only the fields a person may change; everything else the reader owns.
+        Object.assign(edit, { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
+      }
+      this.patch(m[1], edit);
       return json(this.get(m[1]));
     }
     if (m?.[1] && !m[2] && request.method === 'DELETE') {
@@ -191,7 +206,7 @@ export class Box extends DurableObject {
         status: 'ready',
         error: null,
         detail: '',
-        title: (r.title || 'Untitled recipe').trim(),
+        title: this.get(id)?.titleEdited ? this.get(id).title : (r.title || 'Untitled recipe').trim(),
         description: r.description || '',
         servings: r.servings || '',
         prepTime: r.prep_time || '',
@@ -219,7 +234,7 @@ const summary = (r) => ({
   id: r.id, status: r.status, error: r.error, detail: r.detail, createdAt: r.createdAt,
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
-  diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null,
+  diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
   pages: r.pages || 1,
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });
