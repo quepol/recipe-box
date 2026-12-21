@@ -100,18 +100,22 @@ function openFilters(onChange) {
       return d.length ? `<div class="fgroup"><h3>${name}</h3><div class="chips">${d.map((x) => `<button class="chip ${ui.flags.has(x.key) ? 'on' : ''}" aria-pressed="${ui.flags.has(x.key)}" data-flag="${esc(x.key)}">${ui.flags.has(x.key) ? '✓ ' : ''}${esc(x.label)}</button>`).join('')}</div></div>` : '';
     };
     const n = matches().length;
-    sheet.innerHTML = `<div class="grab"></div>
-      <div class="sheethead"><h2>Filter</h2><button class="link" id="fclear">Clear all</button></div>
+    const active = ui.time !== 'any' || ui.flags.size > 0;
+    sheet.innerHTML = `<div class="sheethead"><h2>Filter</h2><button class="xbtn" id="fx" aria-label="Close">✕</button></div>
       ${hasTime ? `<div class="fgroup"><h3>How long</h3><div class="chips">${TIMES.map(([k, l]) => `<button class="chip ${ui.time === k ? 'on' : ''}" aria-pressed="${ui.time === k}" data-time="${k}">${l}</button>`).join('')}</div></div>` : ''}
       ${group('Dietary')}${group('Season')}
       ${!hasTime && !defs.length ? '<p class="meta">Nothing to filter by yet. Tags show up as recipes are added.</p>' : ''}
-      <button class="btn solid" id="fshow">Show ${n} ${n === 1 ? 'recipe' : 'recipes'}</button>`;
+      <button class="btn solid" id="fshow">Show ${n} ${n === 1 ? 'recipe' : 'recipes'}</button>
+      ${active ? '<button class="link fclear" id="fclear">Clear all filters</button>' : ''}`;
     sheet.querySelectorAll('[data-time]').forEach((b) => (b.onclick = () => { ui.time = b.dataset.time; onChange(); paint(); }));
     sheet.querySelectorAll('[data-flag]').forEach((b) => (b.onclick = () => { ui.flags.has(b.dataset.flag) ? ui.flags.delete(b.dataset.flag) : ui.flags.add(b.dataset.flag); onChange(); paint(); }));
-    sheet.querySelector('#fclear').onclick = () => { ui.time = 'any'; ui.flags.clear(); onChange(); paint(); };
+    const fc = sheet.querySelector('#fclear');
+    if (fc) fc.onclick = () => { ui.time = 'any'; ui.flags.clear(); onChange(); paint(); sheet.querySelector('#fshow').focus(); };
+    sheet.querySelector('#fx').onclick = close;
     sheet.querySelector('#fshow').onclick = close;
   }
   sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
   paint();
   document.body.append(sc);
   document.body.classList.add('noscroll');
@@ -136,7 +140,7 @@ async function showHome() {
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
     <div class="searchrow">
-      <div class="searchbox"><input id="q" type="search" placeholder="${inCatView && ui.cat !== 'Everything' ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
+      <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && ui.cat !== 'Everything' ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
       <button class="filterbtn" id="filt" aria-label="Filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="badge" id="badge" hidden></span></button>
     </div>
     <div class="chips" id="active"></div>
@@ -166,6 +170,8 @@ async function showHome() {
     showHome();
   };
   $('q').oninput = (e) => { ui.q = e.target.value; draw(); };
+  // Return puts the keyboard away; the results are already showing.
+  $('q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
   $('qclear').onclick = () => { ui.q = ''; $('q').value = ''; draw(); $('q').focus(); };
   $('filt').onclick = () => openFilters(draw);
 
@@ -428,7 +434,6 @@ function askDuplicate(r, onChange) {
   const same = d.strength === 'same';
   const when = shortDate(d.ofCreatedAt);
   const sc = el(`<div class="scrim"><div class="sheet dupsheet" role="dialog" aria-modal="true" aria-labelledby="dq">
-    <div class="grab"></div>
     <h2 id="dq">${same ? 'Already in your box?' : 'Is this one you already have?'}</h2>
     <p class="dtext">${same ? `“${esc(r.title)}” looks like one you saved on ${esc(when)}.` : `“${esc(r.title)}” looks similar to “${esc(d.ofTitle)}”, saved on ${esc(when)}.`}</p>
     <div class="evidence ${same ? '' : 'soft'}"><span aria-hidden="true">${same ? '✓' : '≈'}</span>${d.sameTitle ? 'Same title' : 'Different title'} · ${d.matched} of ${d.total} ingredients match</div>
