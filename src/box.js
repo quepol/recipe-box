@@ -7,7 +7,7 @@ import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
-const MAX_PAGES = 3; // screenshots that can make up one recipe
+const MAX_PAGES = 10; // screenshots that can make up one recipe
 const CHUNK = 1_000_000; // SQLite rows are limited to 2 MB; keep images in 1 MB pieces.
 // Errors also carry `message`, so the Shortcut can show one key for both errors and "already have it".
 const json = (data, status = 200) => Response.json(data?.error && !data.message ? { ...data, message: data.error } : data, { status });
