@@ -227,3 +227,7 @@ export function pageAddress(html) {
   if (!raw) return '';
   try { return cleanUrl(decode(raw)); } catch { return ''; }
 }
+
+// Was this recipe made from a web page rather than screenshots? A link recipe keeps its address, and
+// after the page's photo is saved it has pages: 1 like a screenshot does, so "pages === 0" alone is not enough.
+export const fromLink = (r) => !!r?.url || r?.pages === 0;

@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, readRecipeFromText, ReaderError } from './reader.js';
-import { cleanUrl, fetchPage, pageToRecipeText, pageAddress, fetchImage, sniffShared, LinkError } from './link.js';
+import { cleanUrl, fetchPage, pageToRecipeText, pageAddress, fetchImage, sniffShared, fromLink, LinkError } from './link.js';
 import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
 
@@ -397,7 +397,7 @@ export class Box extends DurableObject {
 const dupInfo = (r, byId) => {
   const o = r.dup && byId.get(r.dup.of);
   if (!o || o.status !== 'ready') return null;
-  return { ...r.dup, ofTitle: o.title, ofCreatedAt: o.createdAt, ofPages: o.pages || 1, ofServings: o.servings || '', ofIngredients: (o.ingredients || []).reduce((n, g) => n + g.items.length, 0), ofLink: o.pages === 0, ofUrl: o.url || '' };
+  return { ...r.dup, ofTitle: o.title, ofCreatedAt: o.createdAt, ofPages: o.pages || 1, ofServings: o.servings || '', ofIngredients: (o.ingredients || []).reduce((n, g) => n + g.items.length, 0), ofLink: fromLink(o), ofUrl: o.url || '' };
 };
 
 const summary = (r, byId) => ({
@@ -405,6 +405,6 @@ const summary = (r, byId) => ({
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
-  pages: r.pages || 1, link: r.pages === 0, url: r.url || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
+  pages: r.pages || 1, link: fromLink(r), url: r.url || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });
