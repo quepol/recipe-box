@@ -547,7 +547,7 @@ function askDuplicate(r, onChange) {
   const same = d.strength === 'same';
   const when = shortDate(d.ofCreatedAt);
   const sc = el(`<div class="scrim"><div class="sheet dupsheet" role="dialog" aria-modal="true" aria-labelledby="dq">
-    <h2 id="dq">${same ? 'Already in your box?' : 'Is this one you already have?'}</h2>
+    <h2 id="dq">Already in your box?</h2>
     <p class="dtext">${same ? `“${esc(r.title)}” looks like one you saved on ${esc(when)}.` : `“${esc(r.title)}” looks similar to “${esc(d.ofTitle)}”, saved on ${esc(when)}.`}</p>
     <div class="evidence ${same ? '' : 'soft'}"><span aria-hidden="true">${same ? '✓' : '≈'}</span>${d.sameTitle ? 'Same title' : 'Different title'} · ${d.matched} of ${d.total} ingredients match</div>
     <div class="cmp">
@@ -555,10 +555,10 @@ function askDuplicate(r, onChange) {
       <button class="cmpcard" data-look="saved" aria-label="Look closer at the one saved on ${esc(when)}"><small>Saved ${esc(when)}</small><img src="/img/${d.of}-thumb.jpg" alt=""><b>${esc(d.ofTitle)}</b><span>${esc([d.ofServings && `Serves ${d.ofServings}`, d.ofIngredients && `${d.ofIngredients} ingredients`].filter(Boolean).join(' · '))}</span><em><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg> Look closer</em></button>
     </div>
     <div class="cmp cmpbtns">
-      <button class="btn ${same ? 'solid' : ''}" id="keepnew" aria-label="Keep the one you just added">Keep this one</button>
-      <button class="btn ${same ? 'solid' : ''}" id="keepsaved" aria-label="Keep the one saved on ${esc(when)}">Keep this one</button>
+      <button class="btn solid" id="keepnew" aria-label="Keep the one you just added">Keep this one</button>
+      <button class="btn solid" id="keepsaved" aria-label="Keep the one saved on ${esc(when)}">Keep this one</button>
     </div>
-    <button class="btn ${same ? '' : 'solid'}" id="dkeep">Keep both</button>
+    <button class="btn" id="dkeep">Keep both</button>
     <button class="link dlater" id="dlater">Decide later</button></div></div>`);
   const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
   sc.querySelectorAll('[data-look]').forEach((b) => (b.onclick = () => openViewer(r, b.dataset.look)));
