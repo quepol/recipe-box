@@ -1,6 +1,7 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago } from '/tags.js';
+import { load, save, drop, wipe } from '/store.js';
 
 const app = document.getElementById('app');
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,12 +11,29 @@ const MAX_PAGES = 10; // screenshots that can make up one recipe (same limit as 
 
 // Keep the key when "Add to Home Screen" is used from a page that still has it.
 const k = new URLSearchParams(location.search).get('key');
-if (k) document.getElementById('manifest').href = '/manifest.webmanifest?key=' + encodeURIComponent(k);
+if (k) {
+  document.getElementById('manifest').href = '/manifest.webmanifest?key=' + encodeURIComponent(k);
+  history.replaceState(null, '', location.pathname + location.hash); // a saved copy of the app skips the server's redirect
+}
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  if (r.status === 401) { app.innerHTML = '<h1>Recipe Box</h1><p>Please open the link you were sent.</p>'; throw new Error('locked'); }
-  return r.json();
+let writes = 0; // changes sent from here, so an older answer never overwrites a newer one
+async function api(path, opts = {}) {
+  const changing = opts.method && opts.method !== 'GET';
+  let r;
+  try {
+    r = await fetch(path, { ...opts, headers: { ...opts.headers, ...(k ? { 'x-key': k } : {}) } });
+    if (r.status === 401) {
+      await wipe();
+      app.innerHTML = '<h1>Recipe Box</h1><p>Please open the link you were sent.</p>';
+      throw new Error('locked');
+    }
+    return await r.json();
+  } catch (e) {
+    if (changing && e.message !== 'locked') toast('Couldn’t save. Check your connection.');
+    throw e;
+  } finally {
+    if (changing) writes++;
+  }
 }
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
@@ -26,7 +44,23 @@ const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
 let wantScroll = 0;     // where the next page draw should land (consumed once)
 const takeScroll = () => { const y = wantScroll; wantScroll = 0; return y; };
-let recipes = [];
+let recipes = load('list') || [];
+let view = 0; // which page is showing; a slow answer for an earlier one is ignored
+
+// Fetches the list and saves it. Returns false if the server could not be reached.
+async function fetchList() {
+  for (;;) {
+    const before = writes;
+    const list = await api('/api/recipes').catch(() => null);
+    if (!Array.isArray(list)) return false;
+    if (before !== writes) continue;
+    recipes = list; save('list', list);
+    // Forget recipes that have been deleted.
+    try { for (const key of Object.keys(localStorage)) if (key.startsWith('rb:r:') && !list.some((r) => key === `rb:r:${r.id}`)) localStorage.removeItem(key); } catch {}
+    return true;
+  }
+}
+const offline = () => toast('Couldn’t reach the server. Showing what’s saved.');
 let timer, wakeLock;
 const stopPolling = () => clearTimeout(timer);
 const releaseWake = () => { wakeLock?.release?.().catch(() => {}); wakeLock = null; };
@@ -189,23 +223,45 @@ async function toggleFav(r, redraw) {
 // Restored recipes have no screenshots: a missing picture just disappears quietly.
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { e.target.classList.add('noimg'); e.target.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; } }, true); // a clear pixel instead of the broken-picture icon
 
+// ---------- app updates ----------
+// The app opens from the copy on the phone. A newer deployed version is downloaded in the
+// background and used the next time it opens, or right away with Refresh.
+const worker = navigator.serviceWorker;
+worker?.register('/sw.js').catch(() => {});
+let updated = false;
+function checkForUpdate() {
+  if (!worker) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const done = (changed) => { updated ||= changed; resolve(updated); };
+    channel.port1.onmessage = (e) => done(e.data);
+    setTimeout(() => done(false), 10000);
+    worker.ready.then((reg) => reg.active.postMessage('update', [channel.port2]));
+  });
+}
+addEventListener('load', () => worker?.controller && checkForUpdate());
+
 // Refresh for the Home Screen app (no pull-to-refresh there). A full page reload can leave part of the screen blank on iOS until you
-// scroll, so reload only when a new version of the app has been deployed; otherwise just fetch the recipes again.
-const appTag = () => fetch('/app.js', { method: 'HEAD', cache: 'no-cache' }).then((r) => r.headers.get('etag')).catch(() => null);
-const loadedTag = appTag(); // what this page started with
+// scroll, so reload only when a new version of the app has arrived; otherwise just fetch the recipes again.
 async function refreshApp() {
   const btn = app.querySelector('#refresh');
   if (btn) btn.textContent = 'Refreshing…';
-  const [before, now] = [await loadedTag, await appTag()];
-  if (before && now && before !== now) { location.reload(); return; }
-  await showHome();
-  toast('Up to date ✓');
+  if (await checkForUpdate()) { location.reload(); return; }
+  if (await showHome()) toast('Up to date ✓');
 }
 
 // ---------- home ----------
 async function showHome() {
   stopPolling(); releaseWake();
-  recipes = await api('/api/recipes');
+  const me = ++view;
+  // Draw what is saved straight away; with nothing saved, wait for the server.
+  const saved = load('list') !== null;
+  if (!saved) {
+    app.innerHTML = '<h1>Recipe Box</h1><p class="meta">Loading…</p>';
+    const ok = await fetchList();
+    if (me !== view) return false;
+    if (!ok) { app.innerHTML = '<h1>Recipe Box</h1><p>Couldn’t reach the server. Close the app and try again.</p>'; return false; }
+  }
   const inCatView = ui.cat !== null;
   const title = ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
@@ -240,11 +296,11 @@ async function showHome() {
     if (together) {
       const form = new FormData();
       for (const f of files) form.append('image', f, f.name || 'screenshot.jpg');
-      const d = await (await fetch('/api/recipes', { method: 'POST', body: form })).json().catch(() => ({}));
+      const d = await api('/api/recipes', { method: 'POST', body: form }).catch(() => ({}));
       if (d.duplicate) notice('That one is already in your box.');
     } else {
       let already = 0;
-      for (const f of files) { const d = await (await fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f })).json().catch(() => ({})); if (d.duplicate) already++; }
+      for (const f of files) { const d = await api('/api/recipes', { method: 'POST', headers: { 'Content-Type': f.type || 'image/jpeg' }, body: f }).catch(() => ({})); if (d.duplicate) already++; }
       if (already) notice(already === files.length ? (already === 1 ? 'That one is already in your box.' : 'Those are already in your box.') : `${already} of those ${already === 1 ? 'was' : 'were'} already in your box.`);
     }
     ui.q = ''; ui.time = 'any'; ui.flags.clear();
@@ -326,13 +382,25 @@ async function showHome() {
     if (!recipes.some((r) => r.status === 'pending')) return;
     timer = setTimeout(async () => {
       const was = new Set(recipes.filter((r) => r.status === 'pending').map((r) => r.id));
-      recipes = await api('/api/recipes'); draw();
+      await fetchList();
+      if (me !== view) return;
+      draw();
       const fresh = recipes.find((r) => was.has(r.id) && r.status === 'ready' && r.dup);
       if (fresh) askDuplicate(fresh, draw);
       poll();
     }, 2500);
   };
+
+  let reached = true;
+  if (saved) {
+    const was = JSON.stringify(recipes);
+    reached = await fetchList();
+    if (me !== view) return false;
+    if (!reached) offline();
+    else if (JSON.stringify(recipes) !== was) draw();
+  }
   poll();
+  return reached;
 }
 
 function statusCard(r) {
@@ -343,7 +411,7 @@ function statusCard(r) {
   const c = el(`<div class="card failed">${thumb}<div class="body"><h3>Couldn’t add this one</h3><p class="meta">${esc(r.error)}</p>${r.detail ? `<p class="meta detail">${esc(r.detail)}</p>` : ''}
     <div class="actions"><button data-a="retry">Try again</button><button class="quiet" data-a="del">Delete</button></div></div></div>`);
   c.querySelector('[data-a=retry]').onclick = async () => { await send(`/api/recipes/${r.id}/retry`, 'POST'); wantScroll = window.scrollY; showHome(); };
-  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); wantScroll = window.scrollY; showHome(); };
+  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); recipes = recipes.filter((x) => x.id !== r.id); save('list', recipes); wantScroll = window.scrollY; showHome(); };
   return c;
 }
 
@@ -381,7 +449,9 @@ function ideas(time) {
 
 async function showTonight() {
   stopPolling(); releaseWake();
-  recipes = await api('/api/recipes');
+  const me = ++view;
+  if (load('list') === null) await fetchList();
+  if (me !== view) return;
   const s = ui.tonight;
   const pool = ideas(s.time);
   const pages = Math.max(1, Math.ceil(pool.length / 3));
@@ -413,13 +483,25 @@ async function showTonight() {
 // ---------- one recipe ----------
 async function showRecipe(id) {
   stopPolling();
-  let r = await api(`/api/recipes/${id}`);
-  if (r.error === 'not found' || r.status !== 'ready') return (location.hash = '');
+  const me = ++view;
+  const get = () => api(`/api/recipes/${id}`).catch(() => null);
+  const saved = load(`r:${id}`);
+  let r = saved;
+  if (!r) {
+    app.innerHTML = '<p class="meta">Loading…</p>';
+    r = await get();
+    if (me !== view) return;
+    if (!r) { app.innerHTML = '<button class="back" onclick="location.hash=\'\'">‹ Recipe Box</button><p>Couldn’t reach the server, and this recipe isn’t saved on this phone yet.</p>'; return; }
+    if (r.error === 'not found' || r.status !== 'ready') return (location.hash = '');
+    save(`r:${id}`, r);
+  }
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   let editing = false;
   const todayMade = () => r.madeAt && new Date(r.madeAt).toDateString() === new Date().toDateString();
 
   function render() {
+    if (me !== view) return;
+    save(`r:${id}`, r);
     const y = window.scrollY;
     const facts = [['Serves', r.servings], ['Prep', r.prepTime], ['Cook', r.cookTime]].filter((f) => f[1]);
     if (!r.prepTime && !r.cookTime && r.totalMinutes) facts.push(['About', fmtMins(r.totalMinutes)]);
@@ -463,9 +545,9 @@ async function showRecipe(id) {
     $('#editTitle').onclick = async () => {
       const t = await askTitle(r.title);
       if (t == null || t === r.title) return;
-      const res = await fetch(`/api/recipes/${r.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: t }) });
-      if (!res.ok) return toast((await res.json().catch(() => ({}))).error || 'Couldn’t save that.');
-      r = await res.json(); render();
+      const res = await send(`/api/recipes/${r.id}`, 'PATCH', { title: t });
+      if (res.error) return toast(res.error);
+      r = res; render();
     };
     $('#copy').onclick = async () => {
       // A real bulleted list for apps that take rich text (Notes turns it into bullets); "• " lines for the rest.
@@ -483,19 +565,29 @@ async function showRecipe(id) {
     app.querySelectorAll('.steps li').forEach((li) => (li.onclick = () => li.classList.toggle('done')));
     $('#made').onclick = async () => { r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made: !todayMade() })) }; render(); };
     $('#edit').onclick = () => { editing = !editing; render(); };
-    const save = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
-    app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => save({ course: b.dataset.c })));
-    app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => save({ diet: r.diet.includes(b.dataset.d) ? r.diet.filter((x) => x !== b.dataset.d) : [...r.diet, b.dataset.d] })));
-    app.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => save({ occasions: r.occasions.includes(b.dataset.o) ? r.occasions.filter((x) => x !== b.dataset.o) : [...r.occasions, b.dataset.o] })));
+    const retag = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
+    app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => retag({ course: b.dataset.c })));
+    app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => retag({ diet: r.diet.includes(b.dataset.d) ? r.diet.filter((x) => x !== b.dataset.d) : [...r.diet, b.dataset.d] })));
+    app.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => retag({ occasions: r.occasions.includes(b.dataset.o) ? r.occasions.filter((x) => x !== b.dataset.o) : [...r.occasions, b.dataset.o] })));
     $('#del').onclick = async () => {
       if (!confirm(`Delete “${r.title}”?`)) return;
       await send(`/api/recipes/${r.id}`, 'DELETE');
+      drop(`r:${r.id}`);
+      recipes = recipes.filter((x) => x.id !== r.id); save('list', recipes);
       location.hash = '';
     };
     window.scrollTo(0, y);
   }
   render();
   window.scrollTo(0, takeScroll());
+
+  if (!saved) return;
+  const before = writes;
+  const fresh = await get();
+  if (me !== view || !fresh || before !== writes) return;
+  if (fresh.error === 'not found' || fresh.status !== 'ready') { drop(`r:${id}`); return (location.hash = ''); }
+  // Redraw only for a real change: redrawing clears the ticks on ingredients.
+  if (JSON.stringify(fresh) !== JSON.stringify(r)) { r = fresh; render(); }
 }
 
 // ---------- possible duplicates ----------
