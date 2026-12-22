@@ -50,6 +50,14 @@ function loadTicks(id) {
 }
 const saveTicks = (id, on) => (on.size ? save(`ticks:${id}`, { at: Date.now(), on: [...on] }) : drop(`ticks:${id}`));
 
+// The last recipes opened on this phone, newest first.
+const RECENT_MAX = 10;
+const recentIds = () => load('recent') || [];
+function noteOpened(id) {
+  const kept = recentIds().filter((x) => x !== id && recipes.some((r) => r.id === x)); // deleted ones give up their place
+  save('recent', [id, ...kept].slice(0, RECENT_MAX));
+}
+
 // What she was looking at, so coming back from a recipe lands her where she was.
 const ui = { q: '', cat: null, tag: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
@@ -86,10 +94,15 @@ const terms = () => (parsed.q === ui.q ? parsed : (parsed = { q: ui.q, units: pa
 const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hour']];
 const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
-const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
+const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
 const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase());
-const catPool = () => ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag));
+const catPool = () => {
+  const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag));
+  if (ui.cat !== 'Recent') return list;
+  const order = recentIds();
+  return list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+};
 const timeOk = (r) => ui.time === 'any' || (r.totalMinutes && r.totalMinutes <= (ui.time === 'quick' ? 30 : 75));
 
 // Only tags she actually has (within where she is) are offered.
@@ -123,6 +136,7 @@ const ICONS = {
   Sweets: '<path d="M8 16h16l-2 11H10zM8 16a8 6 0 0 1 16 0M16 6v4"/>',
   'Sides & snacks': '<path d="M4 15h24a12 12 0 0 1-24 0zM11 10c0-3 3-3 3-6M19 10c0-3 3-3 3-6"/>',
   Drinks: '<path d="M9 5h14l-2 22H11zM10 13h12"/>',
+  clock: '<circle cx="16" cy="16" r="11"/><path d="M16 9v7l5 3"/>',
   bolt: '<path d="M18 4L8 18h7l-2 10 11-15h-7z"/>',
   chicken: '<circle cx="20" cy="12" r="7"/><path d="M15 17L7 25M5 23l4 4"/>',
   fish: '<path d="M4 16c4-7 12-8 18-4l6-4v16l-6-4c-6 4-14 3-18-4z"/><circle cx="10" cy="15" r="1"/>',
@@ -364,7 +378,11 @@ async function showHome() {
       const counted = GROUPS.map((g) => ({ ...g, n: all.filter((r) => inGroup(r, g.name)).length })).filter((g) => g.n >= 3); // tiny groups stay out of the way
       const block = (sec) => {
         const gs = counted.filter((g) => g.section === sec);
-        return (sec ? (gs.length ? `<h2 class="tsec">${esc(sec)}</h2>` : '') : '') + gs.map((g) => tile(g.name, g.name, g.icon, g.n)).join('');
+        const html = gs.map((g) => tile(g.name, g.name, g.icon, g.n)).join('');
+        if (sec) return (gs.length ? `<h2 class="tsec">${esc(sec)}</h2>` : '') + html;
+        // Recent sits beside High-protein, or takes the whole row when that tile is hidden.
+        const nRecent = all.filter((r) => recentIds().includes(r.id)).length;
+        return html + (nRecent ? tile('Recent', 'Recent', 'clock', nRecent, !gs.length) : '');
       };
       tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + tile('Everything', 'All recipes', 'Everything', all.length) + SECTIONS.map(block).join('');
     }
@@ -383,6 +401,7 @@ async function showHome() {
     }
     if (!tilesView) {
       if (ui.cat === 'Favourites' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>No favourites yet.</b></p><p>Tap the heart on a recipe to keep it here.</p></div>`));
+      else if (ui.cat === 'Recent' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>Nothing recent.</b></p><p>Recipes you open will show up here.</p></div>`));
       else if (!shown.length) box.append(el(`<div class="empty"><p>Nothing matches. Try fewer filters.</p></div>`));
       for (const r of shown) box.append(card(r, t, () => toggleFav(r, draw), (x) => askDuplicate(x, draw)));
     }
@@ -508,6 +527,7 @@ async function showRecipe(id) {
     if (r.error === 'not found' || r.status !== 'ready') return gone();
     save(`r:${id}`, r);
   }
+  noteOpened(id);
   const ticks = new Set(loadTicks(id));
   let cleared = []; // what "I made this" wiped, so undoing it brings them back
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
