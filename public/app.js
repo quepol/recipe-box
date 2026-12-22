@@ -434,6 +434,7 @@ async function showRecipe(id) {
   let r = await api(`/api/recipes/${id}`);
   if (r.error === 'not found' || r.status !== 'ready') { history.replaceState(history.state, '', '#'); return route(); } // replaced, so Back never returns to a recipe that is gone
   const ticks = loadTicks(id);
+  let cleared = []; // what "I made this" wiped, so undoing it brings them back
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   let editing = false;
   const todayMade = () => r.madeAt && new Date(r.madeAt).toDateString() === new Date().toDateString();
@@ -501,7 +502,13 @@ async function showRecipe(id) {
     });
     tickable('.row', 'i', (b, on) => { b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); b.querySelector('.box').textContent = on ? '✓' : ''; });
     tickable('.steps li', 's', (li, on) => li.classList.toggle('done', on));
-    $('#made').onclick = async () => { r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made: !todayMade() })) }; render(); };
+    $('#made').onclick = async () => {
+      const made = !todayMade();
+      r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made })) };
+      // Done cooking: clear the ticks, ready for next time.
+      if (made) { cleared = [...ticks]; ticks.clear(); } else cleared.forEach((k) => ticks.add(k));
+      saveTicks(r.id, ticks); render();
+    };
     $('#edit').onclick = () => { editing = !editing; render(); };
     const save = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
     app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => save({ course: b.dataset.c })));
