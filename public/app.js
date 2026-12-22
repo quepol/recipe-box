@@ -13,7 +13,7 @@ const MAX_PAGES = 10; // screenshots that can make up one recipe (same limit as 
 const k = new URLSearchParams(location.search).get('key');
 if (k) {
   document.getElementById('manifest').href = '/manifest.webmanifest?key=' + encodeURIComponent(k);
-  history.replaceState(null, '', location.pathname + location.hash); // a saved copy of the app skips the server's redirect
+  history.replaceState(history.state, '', location.pathname + location.hash); // a saved copy of the app skips the server's redirect
 }
 
 let writes = 0; // changes sent from here, so an older answer never overwrites a newer one
@@ -37,8 +37,21 @@ async function api(path, opts = {}) {
 }
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
+// The bar at the top of every page but the home screen.
+const NAV = `<nav class="navbar"><button class="navlink" data-nav="back">‹ Back</button><button class="navlink" data-nav="home"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></button></nav>`;
+
+// Ticked ingredients and steps are remembered on this phone for 12 hours after the last tap, so leaving a recipe mid-bake loses nothing.
+const TICK_MS = 12 * 3600000;
+function loadTicks(id) {
+  const d = load(`ticks:${id}`);
+  if (d && Date.now() - d.at < TICK_MS) return d.on;
+  drop(`ticks:${id}`);
+  return [];
+}
+const saveTicks = (id, on) => (on.size ? save(`ticks:${id}`, { at: Date.now(), on: [...on] }) : drop(`ticks:${id}`));
+
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', cat: null, tag: null, time: 'any', flags: new Set(), backTo: '', tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, tag: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
 const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
@@ -265,7 +278,7 @@ async function showHome() {
   const inCatView = ui.cat !== null;
   const title = ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
-    ${inCatView ? '<button class="back" id="back">‹ Recipe Box</button>' : ''}
+    ${inCatView ? NAV : ''}
     <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
@@ -282,7 +295,6 @@ async function showHome() {
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
-  if ($('back')) $('back').onclick = () => (location.hash = '');
   const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
   if ($('add')) $('add').onclick = () => openAdd(() => $('file').click(), afterAdd);
   if ($('refresh')) $('refresh').onclick = refreshApp;
@@ -459,12 +471,11 @@ async function showTonight() {
   const opts = [['quick', 'Under 30 min'], ['hour', 'About an hour'], ['any', 'No rush']];
 
   app.innerHTML = `
-    <button class="back" id="back">‹ Recipe Box</button>
+    ${NAV}
     <div><h1>Tonight?</h1><p class="meta" style="font-size:.95rem">How much time do you have?</p></div>
     <div class="chips timechips">${opts.map(([k, l]) => `<button class="chip ${s.time === k ? 'on' : ''}" data-time="${k}" aria-pressed="${s.time === k}">${l}</button>`).join('')}</div>
     <div id="ideas" style="display:flex;flex-direction:column;gap:.7rem"></div>
     ${pool.length > 3 ? '<button class="btn" id="more">Show different ideas</button>' : ''}`;
-  app.querySelector('#back').onclick = () => (location.hash = '');
   app.querySelectorAll('[data-time]').forEach((b) => (b.onclick = () => { s.time = s.time === b.dataset.time && b.dataset.time !== 'any' ? 'any' : b.dataset.time; s.page = 0; showTonight(); }));
   app.querySelector('#more')?.addEventListener('click', () => { s.page = page + 1; showTonight(); });
 
@@ -484,17 +495,21 @@ async function showTonight() {
 async function showRecipe(id) {
   stopPolling();
   const me = ++view;
+  // Replaced rather than added, so Back never returns to a recipe that is gone.
+  const gone = () => { history.replaceState(history.state, '', '#'); route(); };
   const get = () => api(`/api/recipes/${id}`).catch(() => null);
   const saved = load(`r:${id}`);
   let r = saved;
   if (!r) {
-    app.innerHTML = '<p class="meta">Loading…</p>';
+    app.innerHTML = `${NAV}<p class="meta">Loading…</p>`;
     r = await get();
     if (me !== view) return;
-    if (!r) { app.innerHTML = '<button class="back" onclick="location.hash=\'\'">‹ Recipe Box</button><p>Couldn’t reach the server, and this recipe isn’t saved on this phone yet.</p>'; return; }
-    if (r.error === 'not found' || r.status !== 'ready') return (location.hash = '');
+    if (!r) { app.innerHTML = `${NAV}<p>Couldn’t reach the server, and this recipe isn’t saved on this phone yet.</p>`; return; }
+    if (r.error === 'not found' || r.status !== 'ready') return gone();
     save(`r:${id}`, r);
   }
+  const ticks = new Set(loadTicks(id));
+  let cleared = []; // what "I made this" wiped, so undoing it brings them back
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   let editing = false;
   const todayMade = () => r.madeAt && new Date(r.madeAt).toDateString() === new Date().toDateString();
@@ -511,7 +526,7 @@ async function showRecipe(id) {
     const chip = (label, on, attr) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" ${attr}>${esc(label)}</button>`;
 
     app.innerHTML = `
-      <button class="back" id="back">‹ Back</button>
+      ${NAV}
       <h1>${esc(r.title)}</h1>
       <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button></div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
@@ -541,7 +556,6 @@ async function showRecipe(id) {
       <div style="margin-top:1.2rem"><button class="btn quiet" id="del">Delete this recipe</button></div>`;
 
     const $ = (s) => app.querySelector(s);
-    $('#back').onclick = () => (location.hash = ui.backTo || '');
     $('#editTitle').onclick = async () => {
       const t = await askTitle(r.title);
       if (t == null || t === r.title) return;
@@ -558,12 +572,20 @@ async function showRecipe(id) {
       setTimeout(() => { const b = app.querySelector('#copy'); if (b) b.textContent = 'Copy list'; }, 2000);
     };
     $('#fav').onclick = async () => { r.favAt = r.favAt ? null : Date.now(); render(); await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt }); };
-    app.querySelectorAll('.row').forEach((b) => (b.onclick = () => {
-      b.classList.toggle('done'); b.setAttribute('aria-pressed', b.classList.contains('done'));
-      b.querySelector('.box').textContent = b.classList.contains('done') ? '✓' : '';
-    }));
-    app.querySelectorAll('.steps li').forEach((li) => (li.onclick = () => li.classList.toggle('done')));
-    $('#made').onclick = async () => { r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made: !todayMade() })) }; render(); };
+    const tickable = (sel, kind, show) => app.querySelectorAll(sel).forEach((node, i) => {
+      const key = `${kind}${i}:${(node.querySelector('.txt') || node).textContent.trim()}`; // the text is part of the key, so a re-read recipe never ticks the wrong line
+      show(node, ticks.has(key));
+      node.onclick = () => { ticks.has(key) ? ticks.delete(key) : ticks.add(key); show(node, ticks.has(key)); saveTicks(r.id, ticks); };
+    });
+    tickable('.row', 'i', (b, on) => { b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); b.querySelector('.box').textContent = on ? '✓' : ''; });
+    tickable('.steps li', 's', (li, on) => li.classList.toggle('done', on));
+    $('#made').onclick = async () => {
+      const made = !todayMade();
+      r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made })) };
+      // Done cooking: clear the ticks, ready for next time.
+      if (made) { cleared = [...ticks]; ticks.clear(); } else cleared.forEach((k) => ticks.add(k));
+      saveTicks(r.id, ticks); render();
+    };
     $('#edit').onclick = () => { editing = !editing; render(); };
     const retag = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
     app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => retag({ course: b.dataset.c })));
@@ -585,8 +607,8 @@ async function showRecipe(id) {
   const before = writes;
   const fresh = await get();
   if (me !== view || !fresh || before !== writes) return;
-  if (fresh.error === 'not found' || fresh.status !== 'ready') { drop(`r:${id}`); return (location.hash = ''); }
-  // Redraw only for a real change: redrawing clears the ticks on ingredients.
+  if (fresh.error === 'not found' || fresh.status !== 'ready') { drop(`r:${id}`); return gone(); }
+  // Redraw only for a real change.
   if (JSON.stringify(fresh) !== JSON.stringify(r)) { r = fresh; render(); }
 }
 
@@ -760,11 +782,22 @@ function toast(msg) {
 
 let lastHash = '';
 const isRecipeHash = (h) => /^#\/[0-9a-f]{12}$/.test(h);
+// Each history entry is numbered, so Back knows whether there is an earlier page of the app to return to.
+let depth = -1;
+function numberEntry() {
+  if (history.state?.n == null) history.replaceState({ n: depth + 1 }, '');
+  depth = history.state.n;
+}
+app.addEventListener('click', (e) => {
+  const to = e.target.closest('[data-nav]')?.dataset.nav;
+  if (to === 'back' && depth > 0) history.back();
+  else if (to) { savedScroll[''] = 0; location.hash = ''; } // Home, or Back with nowhere to go back to
+});
 function route() {
   const h = location.hash;
   const cat = /^#\/in\/(.+)$/.exec(h);
   const tag = /^#\/tag\/(.+)$/.exec(h);
-  if (isRecipeHash(h) && !isRecipeHash(lastHash)) ui.backTo = lastHash; // so Back returns to the list she came from
+  numberEntry();
   savedScroll[lastHash] = window.scrollY;
   const back = visited.length > 1 && visited[visited.length - 2] === h; // going back to the page before this one
   if (back) visited.pop(); else visited.push(h);
