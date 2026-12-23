@@ -670,14 +670,15 @@ function attention() {
     failed: recipes.filter((r) => r.status === 'failed'),
     dups: list.filter((r) => r.dup),
     incomplete: list.filter((r) => r.incomplete && !noWayBack(r, srcOf(r))),
-    noSource: list.filter((r) => srcOf(r).key === NONE && !ignored.has(`source:${r.id}`)), // "Instagram" with no account counts as noted: the screenshot had nothing more
     pairs: lookalikes(sourceList().filter((e) => e.kind !== 'none' && e.key !== 'ig:'), ignored),
   };
 }
 const attentionCount = () => Object.values(attention()).reduce((n, x) => n + x.length, 0);
 // Cut off with nothing to check them against: kept out of the list and its count, folded away at the bottom.
 const cutOff = () => ready().filter((r) => r.incomplete && noWayBack(r, srcOf(r)));
-let cutOffOpen = false;
+// No source at all: a full-screen screenshot shows none, so these are folded away too. ("Instagram" with no account counts as noted.)
+const unsourced = () => { const ignored = ignoredSet(); return ready().filter((r) => srcOf(r).key === NONE && !ignored.has(`source:${r.id}`)); };
+const foldsOpen = new Set(); // which folded lists she has opened, so a redraw keeps them open
 
 async function showAttention() {
   stopPolling(); releaseWake();
@@ -709,14 +710,14 @@ async function showAttention() {
       r.incomplete = false; save('list', recipes); drop(`r:${r.id}`); draw();
     }]);
     section('Possibly incomplete', a.incomplete, partial);
-    section('No source', a.noSource, (r) => item(r, ['Add source', async () => {
+    const blank = (r) => item(r, ['Add source', async () => {
       const source = await askTitle('', 'Add source', 'An @account or a website name.');
       if (!source) return;
       const res = await send(`/api/recipes/${r.id}`, 'PATCH', { source });
       if (res.error) return toast(res.error);
       drop(`r:${r.id}`);
       await fetchList(); draw();
-    }], ['Leave blank', async () => { await ignore(`source:${r.id}`); draw(); }]));
+    }], ['Leave blank', async () => { await ignore(`source:${r.id}`); draw(); }]);
     section('Sources that look alike', a.pairs, ([keep, other]) => {
       const link = (e) => `<a class="link" href="#/source/${encodeURIComponent(e.key)}">${esc(e.label)}</a> <small class="meta">${e.n}</small>`;
       const c = el(`<div class="todo"><p>${link(keep)} and ${link(other)}</p><div><button class="link" data-a="merge">Merge into ${esc(keep.label)}</button><button class="link" data-a="no">Not the same</button></div></div>`);
@@ -729,15 +730,18 @@ async function showAttention() {
       c.querySelector('[data-a=no]').onclick = async () => { await ignore(pairKey(keep, other)); draw(); };
       return c;
     });
-    const stuck = cutOff();
-    if (stuck.length) {
-      const d = el(`<details class="tgroup stuck"><summary>Cut-off screenshots (${stuck.length})</summary><p class="meta">From social media or with no source, so there’s no page to check them against.</p></details>`);
+    // Things with nothing to go on, folded at the bottom and left out of the count.
+    const fold = (title, note, items, build) => {
+      if (!items.length) return;
+      const d = el(`<details class="tgroup stuck"><summary>${title} (${items.length})</summary><p class="meta">${note}</p></details>`);
       // Built only when opened: there can be hundreds.
-      const fill = () => { if (d.open && !d.querySelector('.todo')) d.append(...stuck.map(partial)); };
-      d.open = cutOffOpen; fill();
-      d.ontoggle = () => { cutOffOpen = d.open; fill(); };
+      const fill = () => { if (d.open && !d.querySelector('.todo')) d.append(...items.map(build)); };
+      d.open = foldsOpen.has(title); fill();
+      d.ontoggle = () => { d.open ? foldsOpen.add(title) : foldsOpen.delete(title); fill(); };
       app.append(d);
-    }
+    };
+    fold('Cut-off screenshots', 'From social media or with no source, so there’s no page to check them against.', cutOff(), partial);
+    fold('No source', 'Usually a full-screen screenshot that shows none.', unsourced(), blank);
     window.scrollTo(0, y);
   };
   draw();
