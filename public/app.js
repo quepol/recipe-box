@@ -497,7 +497,7 @@ function card(r, t = [], onFav, onDup) {
   const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => x.test(n))))].slice(0, 3) : [];
   const pills = [...(r.dup ? ['<span class="pill warn">Possible duplicate</span>'] : []), ...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
   // One mark per card: the heart wins over the check, and an unmarked card offers an empty heart.
-  const mark = !r.favAt && r.madeAt ? '<span class="madetick" role="img" aria-label="Made it">✓</span>'
+  const mark = !r.favAt && r.madeAt ? '<span class="madetick" role="img" aria-label="Made it"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.25l4.5 4.5L19 7.25"/></svg></span>'
     : `<button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button>`;
   const c = el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
     ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div>${mark}</a>`);
