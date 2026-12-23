@@ -52,3 +52,22 @@ export function tidyTitle(title) {
   const t = String(title ?? '').replace(NOTE, '').replace(/\s+/g, ' ').trim();
   return t || 'Untitled recipe';
 }
+
+// ---- tapping a main-ingredient tag ----
+// "Cookie" and "Cookies" are one tag; "Chicken" also finds "Chicken thighs". Display text is never changed, and
+// nothing is stored or re-read: this is only how a tapped tag is matched in the app.
+const stemWord = (w) => {
+  if (w.endsWith('ies')) return w.slice(0, -3) + 'y'; // berries, cookies, brownies -> berry, cooky, browny
+  if (w.endsWith('ie') && w.length > 3) return w.slice(0, -2) + 'y'; // cookie, brownie
+  if (/(oes|ches|shes|xes|zes|sses)$/.test(w)) return w.slice(0, -2); // tomatoes, peaches
+  if (/[^sui]s$/.test(w)) return w.slice(0, -1); // eggs, noodles; not hummus, bass, couscous
+  return w;
+};
+export const stemWords = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).map(stemWord);
+
+// Does a recipe's main ingredient fall under the tapped tag? Same words, or the tag's words come first
+// ("chicken" matches "chicken thighs"; "chicken thighs" does not match plain "chicken").
+export function mainMatches(main, tag) {
+  const m = stemWords(main), t = stemWords(tag);
+  return t.length > 0 && t.length <= m.length && t.every((w, i) => w === m[i]);
+}

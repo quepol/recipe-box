@@ -1,6 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
-import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago } from '/tags.js';
+import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 
 const app = document.getElementById('app');
@@ -96,7 +96,9 @@ const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
 const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
-const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase());
+const LISTED = new Set([...COURSES, ...DIETS, ...OCCASIONS, 'Quick', 'Involved'].map((x) => x.toLowerCase()));
+const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase())
+  || (!LISTED.has(t.toLowerCase()) && mainMatches(r.main, t)); // a main-ingredient tag also matches its plural and "chicken thighs"-style variants
 const catPool = () => {
   const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag));
   if (ui.cat !== 'Recent') return list;
