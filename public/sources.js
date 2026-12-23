@@ -37,6 +37,15 @@ function instagram(handle, label) {
 // A screenshot from social media, or from nowhere we know of: if it's cut off, there is no page to go back and check.
 // A link has its page, and a screenshot from a named website can be looked up.
 const SOCIAL = /\b(?:instagram|tiktok|facebook|pinterest|youtube|reddit)\b/i;
+// A screenshot has no web address, so for a publisher with a search page we can link to a search for the title.
+// Add a publisher by adding a line here: key (from sourceInfo) -> name and search address.
+const SEARCH = { 'web:nyt cooking': ['NYT Cooking', 'https://cooking.nytimes.com/search?q='] };
+export function findOriginal(r, info) {
+  const site = SEARCH[info.key];
+  const title = String(r.title ?? '').trim();
+  return site && !r.url && title ? { name: site[0], url: site[1] + encodeURIComponent(title) } : null;
+}
+
 export const noWayBack = (r, info) => !r.url && (info.kind !== 'web' || SOCIAL.test(r.source || ''));
 
 export function sourceInfo(raw, url = '') {

@@ -1,6 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
-import { sourceInfo, noWayBack, plain, IG_ALL, NONE } from '/sources.js';
+import { sourceInfo, noWayBack, findOriginal, plain, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
@@ -636,13 +636,14 @@ async function openSource(r) {
   if (load('list') === null) await fetchList(); // opened straight from a link: the list may not be here yet
   const i = srcOf(r), name = srcName(r);
   const n = sourceList().find((e) => e.key === i.key)?.n || 1;
+  const find = findOriginal(r, i);
   const raw = (r.source || '').trim();
   const note = raw && plain(raw) !== plain(name) ? `<p class="srcnote"><small>As noted on the ${r.url ? 'page' : 'screenshot'}</small>${esc(raw)}</p>` : '';
   const sc = el(`<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="srq">
     <div class="sheethead"><h2 id="srq">${esc(name)}</h2><button class="xbtn" id="srx" aria-label="Close">✕</button></div>
     <p class="meta" style="font-size:.95rem;margin:0">${r.url ? 'Added from a link.' : 'Added from a screenshot.'}</p>
     ${note}
-    ${r.url ? `<a class="btn solid" href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a>` : ''}
+    ${r.url ? `<a class="btn solid" href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a>` : find ? `<a class="btn solid" href="${esc(find.url)}" target="_blank" rel="noopener">Find on ${esc(find.name)} ↗</a>` : ''}
     ${n > 1 ? `<a class="link sl" href="#/source/${encodeURIComponent(i.key)}" id="srall">See all ${n} recipes from ${esc(name)} ›</a>` : ''}
   </div></div>`);
   const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
