@@ -742,8 +742,8 @@ function showSettings() {
   const theme = load('theme') || 'light';
   app.innerHTML = `${nav()}
     <h1>Settings</h1>
-    <div class="setting stack"><span id="looks"><b>Appearance</b><small>This phone only.</small></span><div class="chips" role="group" aria-labelledby="looks">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match iPhone']].map(([v, l]) => `<button class="chip ${theme === v ? 'on' : ''}" aria-pressed="${theme === v}" data-theme-choice="${v}">${l}</button>`).join('')}</div></div>
-    <button class="setting" id="editmode" role="switch" aria-checked="${on}"><span><b>Edit mode</b><small>Fix a recipe’s ingredients, method, source and tags. This phone only.</small></span><i class="switch" aria-hidden="true"></i></button>
+    <div class="setting stack"><span id="looks"><b>Appearance</b></span><div class="chips" role="group" aria-labelledby="looks">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match iPhone']].map(([v, l]) => `<button class="chip ${theme === v ? 'on' : ''}" aria-pressed="${theme === v}" data-theme-choice="${v}">${l}</button>`).join('')}</div></div>
+    <button class="setting" id="editmode" role="switch" aria-checked="${on}"><span><b>Edit mode</b><small>Fix a recipe’s ingredients, method, source and tags.</small></span><i class="switch" aria-hidden="true"></i></button>
     ${on ? '<a class="setting" href="#/attention"><span><b>Needs attention</b><small>Recipes and sources worth a second look.</small></span><i class="go" aria-hidden="true">›</i></a>' : ''}
     <a class="setting" href="/backup.html"><span><b>Backup and restore</b><small>Save a copy of every recipe, or bring one back.</small></span><i class="go" aria-hidden="true">›</i></a>`;
   app.querySelectorAll('[data-theme-choice]').forEach((b) => (b.onclick = () => {
