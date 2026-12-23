@@ -144,6 +144,17 @@ async function addReady(seed) {
   return id;
 }
 
+test('the cut-off warning can be dismissed, and a later re-read keeps it dismissed', async () => {
+  const id = await addReady(23);
+  const patch = (body) => f(`/api/recipes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let r = await (await patch({ incomplete: true })).json();
+  assert.equal(r.incomplete, true);
+  r = await (await patch({ incomplete: false })).json();
+  assert.equal(r.incomplete, false);
+  assert.equal(r.incompleteDismissed, true);
+  assert.equal((await (await f(`/api/recipes/${id}`)).json()).incomplete, false);
+});
+
 test('"I made this" is recorded, and can be undone', async () => {
   const id = await addReady(21);
   assert.equal((await (await f(`/api/recipes/${id}`)).json()).madeAt ?? null, null);

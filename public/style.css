@@ -92,7 +92,8 @@ a.pill { text-decoration: none; }
 .facts div + div { border-left: 1px solid var(--line); }
 .facts small { color: var(--muted); font-size: .75rem; }
 .facts b { font-size: 1.1rem; font-weight: 800; }
-.banner { background: var(--warn-bg); color: var(--warn); border-radius: 1rem; padding: .8rem 1rem; }
+.banner { background: var(--warn-bg); color: var(--warn); border-radius: 1rem; padding: .8rem 1rem; display: flex; gap: .8rem; align-items: flex-start; justify-content: space-between; }
+.banner .link { flex: none; color: var(--warn); min-height: 1.6rem; font-size: .9rem; }
 .banner a { color: inherit; font-weight: 700; }
 .rows { display: flex; flex-direction: column; }
 .row { display: flex; gap: .8rem; align-items: flex-start; width: 100%; min-height: 3rem; padding: .75rem .1rem; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; }

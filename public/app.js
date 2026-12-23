@@ -596,7 +596,7 @@ async function showRecipe(id) {
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<a class="pill diet big" href="#/tag/${encodeURIComponent(d)}">${esc(d)}</a>`).join('')}</div>` : ''}
-      ${r.incomplete ? `<div class="banner">${r.url ? `Part of this recipe may be missing. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a> to check.` : r.pages === 0 ? 'Part of this recipe may be missing from the page that was shared.' : 'Part of this recipe looked cut off in the screenshot. Check the original below.'}</div>` : ''}
+      ${r.incomplete ? `<div class="banner"><span>${r.url ? `Part of this recipe may be missing. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a> to check.` : r.pages === 0 ? 'Part of this recipe may be missing from the page that was shared.' : 'Part of this recipe looked cut off in the screenshot. Check the original below.'}</span><button class="link" id="dismissBanner">Dismiss</button></div>` : ''}
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
@@ -634,6 +634,10 @@ async function showRecipe(id) {
       const ok = await copyRich(html, text);
       $('#copy').textContent = ok ? 'Copied ✓' : 'Couldn’t copy';
       setTimeout(() => { const b = app.querySelector('#copy'); if (b) b.textContent = 'Copy list'; }, 2000);
+    };
+    if ($('#dismissBanner')) $('#dismissBanner').onclick = async () => {
+      r.incomplete = false; render(); // gone at once; put back if it could not be saved
+      try { await send(`/api/recipes/${r.id}`, 'PATCH', { incomplete: false }); } catch { r.incomplete = true; render(); }
     };
     $('#fav').onclick = async () => { r.favAt = r.favAt ? null : Date.now(); render(); await send(`/api/recipes/${r.id}/fav`, 'POST', { fav: !!r.favAt }); };
     const tickable = (sel, kind, show) => app.querySelectorAll(sel).forEach((node, i) => {
