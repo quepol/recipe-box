@@ -32,7 +32,7 @@ async function api(path, opts = {}) {
     }
     return await r.json();
   } catch (e) {
-    if (changing && e.message !== 'locked') toast('Couldn’t save. Check your connection.');
+    if (changing && !opts.quiet && e.message !== 'locked') toast('Couldn’t save. Check your connection.');
     throw e;
   } finally {
     if (changing) writes++;
@@ -76,7 +76,7 @@ function noteOpened(id) {
 }
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', cat: null, tag: null, source: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
+const ui = { made: false, q: '', cat: null, tag: null, source: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
 const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
@@ -111,7 +111,7 @@ const terms = () => (parsed.q === ui.q ? parsed : (parsed = { q: ui.q, units: pa
 const TIMES = [['any', 'Any'], ['quick', 'Under 30 min'], ['hour', 'Up to an hour']];
 const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
-const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
+const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!(r.favAt || r.madeAt) : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
 // Where a recipe came from (see sources.js): an Instagram account, a website or publication, or nothing noted.
 const srcOf = (r) => r.sourceAs || (r._src ||= sourceInfo(r.source, r.url)); // sourceAs: renamed or merged by hand
@@ -121,6 +121,7 @@ const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet,
   || (!LISTED.has(t.toLowerCase()) && mainMatches(r.main, t)); // a main-ingredient tag also matches its plural and "chicken thighs"-style variants
 const catPool = () => {
   const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag)).filter((r) => !ui.source || inSource(r, ui.source));
+  if (ui.cat === 'Favourites') return list.sort((a, b) => (a.favAt ? 0 : 1) - (b.favAt ? 0 : 1)); // hearts first, then the rest she has made
   if (ui.cat !== 'Recent') return list;
   const order = recentIds();
   return list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -146,7 +147,7 @@ function matches() {
 }
 
 function setCat(cat, tag = null, source = null) {
-  if (ui.cat !== cat || ui.tag !== tag || ui.source !== source) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
+  if (ui.cat !== cat || ui.tag !== tag || ui.source !== source) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); ui.made = false; }
   ui.cat = cat; ui.tag = tag; ui.source = source;
 }
 
@@ -375,11 +376,16 @@ async function showHome() {
     if (ui.source) app.querySelector('h1').textContent = sourceTitle(ui.source); // the saved list may have had an older name
     const defs = flagDefs();
     for (const key of [...ui.flags]) if (!defs.some((d) => d.key === key)) ui.flags.delete(key);
-    const shown = matches();
+    const found = matches();
     const t = terms();
     const nFilters = (ui.time !== 'any' ? 1 : 0) + ui.flags.size;
     const filtering = t.length > 0 || nFilters > 0;
     const tilesView = ui.cat === null && !filtering;
+    // "Made it" is offered only when what is showing includes something she has made.
+    const anyMade = !tilesView && found.some((r) => r.madeAt);
+    if (!anyMade) ui.made = false;
+    const shown = ui.made ? found.filter((r) => r.madeAt) : found;
+    const narrowed = filtering || ui.made;
 
     $('qclear').hidden = ui.q === '';
     $('filt').hidden = all.length === 0;
@@ -389,13 +395,14 @@ async function showHome() {
 
     // what is switched on, each one removable
     const active = [...(ui.time !== 'any' ? [['time', timeLabel(ui.time)]] : []), ...[...ui.flags].map((f) => [f, f])];
-    $('active').hidden = active.length === 0;
-    $('active').innerHTML = active.map(([k, l]) => `<button class="chip on" data-x="${esc(k)}" aria-label="Remove ${esc(l)}">${esc(l)} ✕</button>`).join('');
+    $('active').hidden = active.length === 0 && !anyMade;
+    $('active').innerHTML = (anyMade ? `<button class="chip ${ui.made ? 'on' : ''}" aria-pressed="${ui.made}" id="onlymade">✓ Made it</button>` : '') + active.map(([k, l]) => `<button class="chip on" data-x="${esc(k)}" aria-label="Remove ${esc(l)}">${esc(l)} ✕</button>`).join('');
+    if (anyMade) $('onlymade').onclick = () => { ui.made = !ui.made; draw(); $('onlymade')?.focus({ preventScroll: true }); };
     $('active').querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { b.dataset.x === 'time' ? (ui.time = 'any') : ui.flags.delete(b.dataset.x); draw(); }));
 
     $('count').hidden = tilesView || all.length === 0;
-    $('count').innerHTML = `<span>${filtering ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !filtering ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
-    if (filtering) $('clear').onclick = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
+    $('count').innerHTML = `<span>${narrowed ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !narrowed ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${narrowed ? '<button id="clear">Clear all</button>' : ''}`;
+    if (narrowed) $('clear').onclick = () => { ui.made = false; ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
 
     // recipes still being read, or that failed, sit on top when nothing is filtered
     const st = $('status');
@@ -422,7 +429,7 @@ async function showHome() {
         const nRecent = all.filter((r) => recentIds().includes(r.id)).length;
         return html + (nRecent ? tile('Recent', 'Recent', 'clock', nRecent, !gs.length) : '');
       };
-      tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt).length) + tile('Everything', 'All recipes', 'Everything', all.length) + SECTIONS.map(block).join('');
+      tiles.innerHTML = tile('Favourites', 'Favourites', 'Favourites', all.filter((r) => r.favAt || r.madeAt).length) + tile('Everything', 'All recipes', 'Everything', all.length) + SECTIONS.map(block).join('');
     }
 
     // Anything added in the last 3 days (up to 3), newest first, so a new recipe has somewhere to land.
@@ -438,7 +445,7 @@ async function showHome() {
       box.append(el(`<div class="empty"><p><b>No recipes yet.</b></p><p>Take a screenshot of a recipe, tap the preview, tap Share, then tap <b>Recipe Box</b>.</p></div>`));
     }
     if (!tilesView) {
-      if (ui.cat === 'Favourites' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>No favourites yet.</b></p><p>Tap the heart on a recipe to keep it here.</p></div>`));
+      if (ui.cat === 'Favourites' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>No favourites yet.</b></p><p>Tap the heart on a recipe, or <b>I made this</b> at the end of it, to keep it here.</p></div>`));
       else if (ui.cat === 'Recent' && !filtering && !shown.length) box.append(el(`<div class="empty"><p><b>Nothing recent.</b></p><p>Recipes you open will show up here.</p></div>`));
       else if (!shown.length) box.append(el(`<div class="empty"><p>Nothing matches. Try fewer filters.</p></div>`));
       for (const r of shown) box.append(card(r, t, () => toggleFav(r, draw), (x) => askDuplicate(x, draw)));
@@ -489,9 +496,13 @@ function card(r, t = [], onFav, onDup) {
   const meta = [r.totalMinutes && fmtMins(r.totalMinutes), r.main].filter(Boolean).join(' · ');
   const found = t.length ? [...new Set(r.ing.map(ingredientName).filter((n) => t.some((x) => x.test(n))))].slice(0, 3) : [];
   const pills = [...(r.dup ? ['<span class="pill warn">Possible duplicate</span>'] : []), ...r.diet.map((d) => `<span class="pill diet">${esc(d)}</span>`), ...r.occasions.filter((o) => o === 'Holiday').map((o) => `<span class="pill">${esc(o)}</span>`)].join('');
+  // One mark per card: the heart wins over the check, and an unmarked card offers an empty heart.
+  const mark = !r.favAt && r.madeAt ? '<span class="madetick" role="img" aria-label="Made it">✓</span>'
+    : `<button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button>`;
   const c = el(`<a class="card" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><h3>${esc(r.title)}</h3>
-    ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div><button class="heart ${r.favAt ? 'on' : ''}" aria-pressed="${!!r.favAt}" aria-label="${r.favAt ? 'Remove from favourites' : 'Add to favourites'}">${heartSvg(!!r.favAt)}</button></a>`);
-  c.querySelector('.heart').onclick = (e) => { e.preventDefault(); e.stopPropagation(); onFav(); };
+    ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${found.length ? `<div class="why">Has ${esc(found.join(', '))}</div>` : ''}${pills ? `<div class="pills">${pills}</div>` : ''}</div>${mark}</a>`);
+  const heart = c.querySelector('.heart');
+  if (heart) heart.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onFav(); };
   if (r.dup && onDup) { c.classList.add('flagged'); c.onclick = (e) => { e.preventDefault(); onDup(r); }; } // decide first; the sheet can show either screenshot
   return c;
 }
@@ -840,7 +851,17 @@ async function showRecipe(id) {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   let editing = false; // the tag chips are open
   let formOpen = false; // the full editor is on screen: nothing may redraw over it
-  const todayMade = () => r.madeAt && new Date(r.madeAt).toDateString() === new Date().toDateString();
+  // Ticking things off a recipe she has made before means she is cooking it again: note the date quietly, so Tonight? holds it back.
+  let noting = false;
+  async function noteCooking() {
+    if (noting || !r.madeAt || new Date(r.madeAt).toDateString() === new Date().toDateString()) return;
+    noting = true;
+    try {
+      const res = await api(`/api/recipes/${r.id}/made`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"made":true}', quiet: true });
+      if (r.madeAt && res.madeAt) { r.madeAt = res.madeAt; save(`r:${id}`, r); }
+    } catch {} // offline at the stove: nothing she needs to hear about
+    noting = false;
+  }
 
   function render() {
     if (me !== view || formOpen) return;
@@ -870,8 +891,7 @@ async function showRecipe(id) {
       ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
       ${r.url && !r.pages ? '' : Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
       <div style="height:.3rem"></div>
-      <button class="btn ${todayMade() ? 'on' : ''}" id="made" aria-pressed="${!!todayMade()}">${todayMade() ? '✓ Made it today' : r.madeAt ? 'I made this again' : 'I made this'}</button>
-      ${todayMade() ? '<p class="meta">Nice. Tonight? will hold this one back for a while.</p>' : r.madeAt ? `<p class="meta">Last made ${esc(ago(r.madeAt))}</p>` : ''}
+      <button class="btn ${r.madeAt ? 'on' : ''}" id="made" aria-pressed="${!!r.madeAt}">${r.madeAt ? '✓ Made it' : 'I made this'}</button>
       <div class="tags">
         <h3>Tags</h3>
         <div class="pills">${tags.map((t) => `<a class="pill big" href="#/tag/${encodeURIComponent(t)}">${esc(t)}</a>`).join('') || '<span class="meta">None yet</span>'}</div>
@@ -907,12 +927,12 @@ async function showRecipe(id) {
     const tickable = (sel, kind, show) => app.querySelectorAll(sel).forEach((node, i) => {
       const key = `${kind}${i}:${(node.querySelector('.txt') || node).textContent.trim()}`; // the text is part of the key, so a re-read recipe never ticks the wrong line
       show(node, ticks.has(key));
-      node.onclick = () => { ticks.has(key) ? ticks.delete(key) : ticks.add(key); show(node, ticks.has(key)); saveTicks(r.id, ticks); };
+      node.onclick = () => { ticks.has(key) ? ticks.delete(key) : (ticks.add(key), noteCooking()); show(node, ticks.has(key)); saveTicks(r.id, ticks); };
     });
     tickable('.row', 'i', (b, on) => { b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); b.querySelector('.box').textContent = on ? '✓' : ''; });
     tickable('.steps li', 's', (li, on) => li.classList.toggle('done', on));
     $('#made').onclick = async () => {
-      const made = !todayMade();
+      const made = !r.madeAt;
       r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made })) };
       // Done cooking: clear the ticks, ready for next time.
       if (made) { cleared = [...ticks]; ticks.clear(); } else cleared.forEach((k) => ticks.add(k));
