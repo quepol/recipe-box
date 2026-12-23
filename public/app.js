@@ -3,6 +3,7 @@ import { parseQuery, score } from '/search.js';
 import { sourceInfo, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
+import { openEditor } from '/editor.js';
 
 const app = document.getElementById('app');
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,8 +39,12 @@ async function api(path, opts = {}) {
 }
 const send = (path, method, body) => api(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
 
+// Edit mode shows the tools for fixing recipes. It is a setting on this phone only: tidiness, not a lock.
+const editMode = () => load('editMode') === true;
+const editBadge = () => (editMode() ? '<a class="editbadge" href="#/settings">Editing</a>' : '');
+
 // The bar at the top of every page but the home screen.
-const NAV = `<nav class="navbar"><button class="navlink" data-nav="back">‹ Back</button><button class="navlink" data-nav="home"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></button></nav>`;
+const nav = () => `<nav class="navbar"><button class="navlink" data-nav="back">‹ Back</button>${editBadge()}<button class="navlink" data-nav="home"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></button></nav>`;
 
 // Ticked ingredients and steps are remembered on this phone for 12 hours after the last tap, so leaving a recipe mid-bake loses nothing.
 const TICK_MS = 12 * 3600000;
@@ -298,8 +303,8 @@ async function showHome() {
   const inCatView = ui.cat !== null;
   const title = ui.source ? sourceTitle(ui.source) : ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
-    ${inCatView ? NAV : ''}
-    <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
+    ${inCatView ? nav() : ''}
+    <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : `${editBadge()}<button class="add" id="add">+ Add</button>`}</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
     <div class="searchrow">
@@ -313,7 +318,7 @@ async function showHome() {
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
     ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><span>Browse by:</span><a class="link" href="#/tags">Tags</a><span class="sep" aria-hidden="true">|</span><a class="link" href="#/sources">Sources</a></div>'}
-    ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
+    ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="#/settings">Settings</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
   const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
@@ -507,7 +512,7 @@ async function showTags() {
   if (me !== view) return;
   const row = (kind) => ([n, c]) => `<a class="tr" href="#/${kind}/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
   const groups = tagGroups();
-  app.innerHTML = `${NAV}
+  app.innerHTML = `${nav()}
     <div><h1>Tags</h1><p class="meta" style="font-size:.95rem">Tap one to see its recipes.</p></div>
     ${groups.map(([title, shown, rare]) => `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
       <div class="trows">${shown.map(row('tag')).join('')}</div>
@@ -543,12 +548,25 @@ async function showSources() {
       <div class="trows ${cls}">${head}${items.filter((e) => e.n >= 2).map(row).join('')}</div>
       ${items.some((e) => e.n < 2) ? `<details><summary>${fold} (${items.filter((e) => e.n < 2).length})</summary><div class="trows ${cls}">${items.filter((e) => e.n < 2).map(row).join('')}</div></details>` : ''}</div>` : '';
   const allIg = igTotal ? row({ key: IG_ALL, label: 'All of Instagram', n: igTotal }) : '';
-  app.innerHTML = `${NAV}
+  app.innerHTML = `${nav()}
     <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes.</p></div>
     ${group('Websites & publications', web, 'Used once')}
     ${group('Instagram', ig, 'Accounts with one recipe', allIg, 'one')}
     ${none ? `<div class="tgroup"><h2 class="tsec">Not noted</h2><div class="trows">${row(none)}</div></div>` : ''}
     ${all.length ? '' : '<p class="meta">Nothing to browse yet.</p>'}`;
+  window.scrollTo(0, takeScroll());
+}
+
+// ---------- settings ----------
+function showSettings() {
+  stopPolling(); releaseWake();
+  ++view;
+  const on = editMode();
+  app.innerHTML = `${nav()}
+    <h1>Settings</h1>
+    <button class="setting" id="editmode" role="switch" aria-checked="${on}"><span><b>Edit mode</b><small>Fix a recipe’s ingredients, method, source and tags. This phone only.</small></span><i class="switch" aria-hidden="true"></i></button>
+    <a class="setting" href="/backup.html"><span><b>Backup and restore</b><small>Save a copy of every recipe, or bring one back.</small></span><i class="go" aria-hidden="true">›</i></a>`;
+  app.querySelector('#editmode').onclick = () => { on ? drop('editMode') : save('editMode', true); showSettings(); app.querySelector('#editmode').focus(); };
   window.scrollTo(0, takeScroll());
 }
 
@@ -577,7 +595,7 @@ async function showTonight() {
   const opts = [['quick', 'Under 30 min'], ['hour', 'About an hour'], ['any', 'No rush']];
 
   app.innerHTML = `
-    ${NAV}
+    ${nav()}
     <div><h1>Tonight?</h1><p class="meta" style="font-size:.95rem">How much time do you have?</p></div>
     <div class="chips timechips">${opts.map(([k, l]) => `<button class="chip ${s.time === k ? 'on' : ''}" data-time="${k}" aria-pressed="${s.time === k}">${l}</button>`).join('')}</div>
     <div id="ideas" style="display:flex;flex-direction:column;gap:.7rem"></div>
@@ -607,10 +625,10 @@ async function showRecipe(id) {
   const saved = load(`r:${id}`);
   let r = saved;
   if (!r) {
-    app.innerHTML = `${NAV}<p class="meta">Loading…</p>`;
+    app.innerHTML = `${nav()}<p class="meta">Loading…</p>`;
     r = await get();
     if (me !== view) return;
-    if (!r) { app.innerHTML = `${NAV}<p>Couldn’t reach the server, and this recipe isn’t saved on this phone yet.</p>`; return; }
+    if (!r) { app.innerHTML = `${nav()}<p>Couldn’t reach the server, and this recipe isn’t saved on this phone yet.</p>`; return; }
     if (r.error === 'not found' || r.status !== 'ready') return gone();
     save(`r:${id}`, r);
   }
@@ -618,11 +636,12 @@ async function showRecipe(id) {
   const ticks = new Set(loadTicks(id));
   let cleared = []; // what "I made this" wiped, so undoing it brings them back
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
-  let editing = false;
+  let editing = false; // the tag chips are open
+  let formOpen = false; // the full editor is on screen: nothing may redraw over it
   const todayMade = () => r.madeAt && new Date(r.madeAt).toDateString() === new Date().toDateString();
 
   function render() {
-    if (me !== view) return;
+    if (me !== view || formOpen) return;
     save(`r:${id}`, r);
     const y = window.scrollY;
     const facts = [['Serves', r.servings], ['Prep', r.prepTime], ['Cook', r.cookTime]].filter((f) => f[1]);
@@ -633,9 +652,9 @@ async function showRecipe(id) {
     const chip = (label, on, attr) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" ${attr}>${esc(label)}</button>`;
 
     app.innerHTML = `
-      ${NAV}
+      ${nav()}
       <h1>${esc(r.title)}</h1>
-      <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button></div>
+      <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button>${editMode() ? '<button class="favbtn" id="editAll">Edit recipe</button>' : ''}</div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<a class="pill diet big" href="#/tag/${encodeURIComponent(d)}">${esc(d)}</a>`).join('')}</div>` : ''}
@@ -654,8 +673,8 @@ async function showRecipe(id) {
       <div class="tags">
         <h3>Tags</h3>
         <div class="pills">${tags.map((t) => `<a class="pill big" href="#/tag/${encodeURIComponent(t)}">${esc(t)}</a>`).join('') || '<span class="meta">None yet</span>'}</div>
-        <p class="meta">Added automatically. <button class="link" id="edit">${editing ? 'Done' : 'Change'}</button></p>
-        ${editing ? `<div class="editor">
+        <p class="meta">Added automatically.${editMode() ? ` <button class="link" id="edit">${editing ? 'Done' : 'Change'}</button>` : ''}</p>
+        ${editing && editMode() ? `<div class="editor">
           <p class="sub">Category</p><div class="chips">${COURSES.map((c) => chip(c, r.course === c, `data-c="${esc(c)}"`)).join('')}</div>
           <p class="sub">Dietary (only if the recipe says so)</p><div class="chips">${DIETS.map((d) => chip(d, r.diet.includes(d), `data-d="${esc(d)}"`)).join('')}</div>
           <p class="sub">Occasion</p><div class="chips">${OCCASIONS.map((o) => chip(o, r.occasions.includes(o), `data-o="${esc(o)}"`)).join('')}</div></div>` : ''}
@@ -697,7 +716,20 @@ async function showRecipe(id) {
       if (made) { cleared = [...ticks]; ticks.clear(); } else cleared.forEach((k) => ticks.add(k));
       saveTicks(r.id, ticks); render();
     };
-    $('#edit').onclick = () => { editing = !editing; render(); };
+    if ($('#edit')) $('#edit').onclick = () => { editing = !editing; render(); };
+    if ($('#editAll')) $('#editAll').onclick = () => {
+      formOpen = true;
+      openEditor({
+        app, recipe: r, send, toast,
+        done: async (next) => {
+          formOpen = false;
+          if (next) r = next;
+          render();
+          window.scrollTo(0, 0);
+          if (next) await fetchList(); // search, sources and tags use the list
+        },
+      });
+    };
     const retag = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
     app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => retag({ course: b.dataset.c })));
     app.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => retag({ diet: r.diet.includes(b.dataset.d) ? r.diet.filter((x) => x !== b.dataset.d) : [...r.diet, b.dataset.d] })));
@@ -921,6 +953,7 @@ function route() {
   else if (h === '#/tonight') showTonight();
   else if (h === '#/tags') showTags();
   else if (h === '#/sources') showSources();
+  else if (h === '#/settings') showSettings();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }

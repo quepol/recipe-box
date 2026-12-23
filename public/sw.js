@@ -2,7 +2,7 @@
 // Recipe data is saved separately, by app.js.
 const SHELL = 'rb-shell-v1';
 const THUMBS = 'rb-thumbs-v1';
-const FILES = ['/', '/style.css', '/app.js', '/groups.js', '/search.js', '/tags.js', '/store.js'];
+const FILES = ['/', '/style.css', '/app.js', '/groups.js', '/search.js', '/tags.js', '/store.js', '/sources.js', '/editor.js', '/edittext.js'];
 
 // Fetches every file before saving any, so a half-finished download never mixes two versions.
 // Returns true if something differs from the copy that was saved before.

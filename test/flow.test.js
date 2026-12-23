@@ -347,3 +347,21 @@ test('tags can be fixed by hand; bad values are refused or dropped; a re-read ke
   assert.deepEqual(again.diet, ['Gluten-free']);
   assert.ok(again.title); // everything else was re-read
 });
+
+test('a recipe can be fixed by hand, keeps the fix through a re-read, and can be reverted', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(410, 410, [9, 8, 7], 41) })).json();
+  const get = async () => (await f(`/api/recipes/${id}`)).json();
+  const ready = () => until(async () => { const r = await get(); return r.status === 'ready' && r; });
+  const first = await ready();
+  const patch = (body) => f(`/api/recipes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await patch({ ingredients: [{ section: '', items: ['2 pears'] }], source: 'Gran' })).status, 200);
+  await f(`/api/recipes/${id}/retry`, { method: 'POST' });
+  const again = await ready();
+  assert.deepEqual(again.ingredients[0].items, ['2 pears']);
+  assert.equal(again.source, 'Gran');
+  assert.equal((await (await f('/api/recipes')).json()).find((r) => r.id === id).source, 'Gran');
+  assert.equal((await patch({ ingredients: [], steps: [] })).status, 400);
+  const back = await (await f(`/api/recipes/${id}/revert`, { method: 'POST' })).json();
+  assert.deepEqual(back.ingredients, first.ingredients);
+  assert.equal(back.source, first.source);
+});
