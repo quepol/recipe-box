@@ -670,7 +670,7 @@ function attention() {
     failed: recipes.filter((r) => r.status === 'failed'),
     dups: list.filter((r) => r.dup),
     incomplete: list.filter((r) => r.incomplete && !noWayBack(r, srcOf(r))),
-    noSource: list.filter((r) => ['none', 'ig:'].includes(srcOf(r).key) && !ignored.has(`source:${r.id}`)),
+    noSource: list.filter((r) => srcOf(r).key === NONE && !ignored.has(`source:${r.id}`)), // "Instagram" with no account counts as noted: the screenshot had nothing more
     pairs: lookalikes(sourceList().filter((e) => e.kind !== 'none' && e.key !== 'ig:'), ignored),
   };
 }
