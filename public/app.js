@@ -1,6 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
-import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches } from '/tags.js';
+import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 
 const app = document.getElementById('app');
@@ -308,6 +308,7 @@ async function showHome() {
     <div class="fresh" id="fresh" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    ${inCatView ? '' : '<a class="link tagslink" id="tagslink" href="#/tags" hidden>Browse by tag ›</a>'}
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
@@ -375,6 +376,7 @@ async function showHome() {
     // category tiles
     const tiles = $('tiles');
     tiles.hidden = !tilesView || all.length === 0;
+    if ($('tagslink')) $('tagslink').hidden = !tilesView || all.length === 0;
     if (!tiles.hidden) {
       const tile = (name, label, icon, n, wide) => `<a class="tile ${wide ? 'wide' : ''}" href="#/in/${encodeURIComponent(name)}"><span class="ti">${tileIcon(icon)}</span><span class="tn">${esc(label)}</span><span class="tc">${n}</span></a>`;
       const counted = GROUPS.map((g) => ({ ...g, n: all.filter((r) => inGroup(r, g.name)).length })).filter((g) => g.n >= 3); // tiny groups stay out of the way
@@ -465,6 +467,46 @@ function freshRow(r, redraw) {
   const c = el(`<a class="jrow ${r.dup ? 'flagged' : ''}" href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><div class="body"><b>${esc(r.title)}</b>${meta ? `<span>${esc(meta)}</span>` : ''}${r.dup ? '<span class="pill warn">Possible duplicate</span>' : r.resharedAt && r.resharedAt > r.createdAt ? '<span class="pill">Already in your box</span>' : ''}</div></a>`);
   if (r.dup) c.onclick = (e) => { e.preventDefault(); askDuplicate(r, redraw); };
   return c;
+}
+
+// ---------- all the tags, with counts ----------
+// Counted from the recipes already on the phone. A main ingredient is counted once, under its own wording
+// ("Cookies" and "Cookie" together; "Chicken thighs" separate), so tapping "Chicken" can show a few more than its count.
+function tagGroups() {
+  const list = ready();
+  const count = (test) => list.filter(test).length;
+  const named = (names, test) => names.map((n) => [n, count((r) => test(r, n))]).filter((x) => x[1] > 0);
+  const mains = new Map(); // stemmed words -> { forms: Map(label -> n), n }
+  for (const r of list) {
+    const label = (r.main || '').trim();
+    if (!label) continue;
+    const key = stemWords(label).join(' ');
+    const m = mains.get(key) || mains.set(key, { forms: new Map(), n: 0 }).get(key);
+    m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
+  }
+  const main = [...mains.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [
+    ['Meal', named(COURSES, (r, n) => r.course === n)],
+    ['Dietary', named(DIETS, (r, n) => r.diet.includes(n))],
+    ['Season', named(OCCASIONS, (r, n) => r.occasions.includes(n))],
+    ['Time', named(['Quick', 'Involved'], (r, n) => effortOf(r.totalMinutes) === n)],
+    ['Main ingredient', main.filter((x) => x[1] >= 3), main.filter((x) => x[1] < 3)],
+  ].filter((g) => g[1].length || g[2]?.length);
+}
+
+async function showTags() {
+  stopPolling(); releaseWake();
+  const me = ++view;
+  if (load('list') === null) await fetchList();
+  if (me !== view) return;
+  const row = ([n, c]) => `<a class="tr" href="#/tag/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
+  const groups = tagGroups();
+  app.innerHTML = `${NAV}
+    <div><h1>Tags</h1><p class="meta" style="font-size:.95rem">Tap one to see its recipes.</p></div>
+    ${groups.map(([title, shown, rare]) => `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
+      <div class="trows">${shown.map(row).join('')}</div>
+      ${rare?.length ? `<details><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row).join('')}</div></details>` : ''}</div>`).join('') || '<p class="meta">Nothing to browse yet. Tags show up as recipes are added.</p>'}`;
+  window.scrollTo(0, takeScroll());
 }
 
 // ---------- tonight ----------
@@ -828,6 +870,7 @@ function route() {
   if (cat) { setCat(decodeURIComponent(cat[1])); showHome(); }
   else if (tag) { setCat('Everything', decodeURIComponent(tag[1])); showHome(); }
   else if (h === '#/tonight') showTonight();
+  else if (h === '#/tags') showTags();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }
