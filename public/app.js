@@ -59,7 +59,7 @@ function noteOpened(id) {
 }
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { q: '', cat: null, tag: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, tag: null, source: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
 const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
@@ -96,11 +96,16 @@ const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
 const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
+// Where a recipe came from: the name the reader noted, or else the site's address. Names that differ only in case,
+// spacing or punctuation are one source; the most common spelling is shown.
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return ''; } };
+const sourceOf = (r) => (r.source || '').trim() || hostOf(r.url);
+const sourceKey = (s) => String(s ?? '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/^www\./, '').replace(/['’]/g, '').replace(/[^\p{L}\p{N}@]+/gu, ' ').trim();
 const LISTED = new Set([...COURSES, ...DIETS, ...OCCASIONS, 'Quick', 'Involved'].map((x) => x.toLowerCase()));
 const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase())
   || (!LISTED.has(t.toLowerCase()) && mainMatches(r.main, t)); // a main-ingredient tag also matches its plural and "chicken thighs"-style variants
 const catPool = () => {
-  const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag));
+  const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag)).filter((r) => !ui.source || sourceKey(sourceOf(r)) === sourceKey(ui.source));
   if (ui.cat !== 'Recent') return list;
   const order = recentIds();
   return list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -125,9 +130,9 @@ function matches() {
   return ok.map((r) => [r, score(r, t)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 }
 
-function setCat(cat, tag = null) {
-  if (ui.cat !== cat || ui.tag !== tag) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
-  ui.cat = cat; ui.tag = tag;
+function setCat(cat, tag = null, source = null) {
+  if (ui.cat !== cat || ui.tag !== tag || ui.source !== source) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
+  ui.cat = cat; ui.tag = tag; ui.source = source;
 }
 
 const heartSvg = (on) => `<svg class="hrt" viewBox="0 0 32 32" aria-hidden="true" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M16 27C6 20 4 14 4 10.5A6 6 0 0 1 16 8a6 6 0 0 1 12 2.5C28 14 26 20 16 27Z"/></svg>`;
@@ -292,14 +297,14 @@ async function showHome() {
     if (!ok) { app.innerHTML = '<h1>Recipe Box</h1><p>Couldn’t reach the server. Close the app and try again.</p>'; return false; }
   }
   const inCatView = ui.cat !== null;
-  const title = ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
+  const title = ui.source ? ui.source : ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
     ${inCatView ? NAV : ''}
     <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
     <div class="searchrow">
-      <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && (ui.tag || ui.cat !== 'Everything') ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
+      <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && (ui.tag || ui.source || ui.cat !== 'Everything') ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
       <button class="filterbtn" id="filt" aria-label="Filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="badge" id="badge" hidden></span></button>
     </div>
     <div class="chips" id="active"></div>
@@ -308,7 +313,7 @@ async function showHome() {
     <div class="fresh" id="fresh" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
-    ${inCatView ? '' : '<a class="link tagslink" id="tagslink" href="#/tags" hidden>Browse by tag ›</a>'}
+    ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><a class="link" href="#/tags">Browse by tag ›</a><a class="link" href="#/sources">Browse by source ›</a></div>'}
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
@@ -371,7 +376,7 @@ async function showHome() {
     // recipes still being read, or that failed, sit on top when nothing is filtered
     const st = $('status');
     st.innerHTML = '';
-    if (!filtering && !ui.tag && (ui.cat === null || ui.cat === 'Everything')) for (const r of recipes.filter((r) => r.status !== 'ready')) st.append(statusCard(r));
+    if (!filtering && !ui.tag && !ui.source && (ui.cat === null || ui.cat === 'Everything')) for (const r of recipes.filter((r) => r.status !== 'ready')) st.append(statusCard(r));
 
     // category tiles
     const tiles = $('tiles');
@@ -501,13 +506,47 @@ async function showTags() {
   const me = ++view;
   if (load('list') === null) await fetchList();
   if (me !== view) return;
-  const row = ([n, c]) => `<a class="tr" href="#/tag/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
+  const row = (kind) => ([n, c]) => `<a class="tr" href="#/${kind}/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
   const groups = tagGroups();
   app.innerHTML = `${NAV}
     <div><h1>Tags</h1><p class="meta" style="font-size:.95rem">Tap one to see its recipes.</p></div>
     ${groups.map(([title, shown, rare]) => `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
-      <div class="trows">${shown.map(row).join('')}</div>
-      ${rare?.length ? `<details><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row).join('')}</div></details>` : ''}</div>`).join('') || '<p class="meta">Nothing to browse yet. Tags show up as recipes are added.</p>'}`;
+      <div class="trows">${shown.map(row('tag')).join('')}</div>
+      ${rare?.length ? `<details><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row('tag')).join('')}</div></details>` : ''}</div>`).join('') || '<p class="meta">Nothing to browse yet. Tags show up as recipes are added.</p>'}`;
+  window.scrollTo(0, takeScroll());
+}
+
+// ---------- where recipes came from ----------
+function sourceList() {
+  const list = ready();
+  const srcs = new Map(); // key -> { forms: Map(label -> n), n }
+  for (const r of list) {
+    const label = sourceOf(r);
+    const key = sourceKey(label);
+    if (!key) continue;
+    const m = srcs.get(key) || srcs.set(key, { forms: new Map(), n: 0 }).get(key);
+    m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
+  }
+  const source = [...srcs.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { source, none: list.filter((r) => !sourceKey(sourceOf(r))).length };
+}
+
+async function showSources() {
+  stopPolling(); releaseWake();
+  const me = ++view;
+  if (load('list') === null) await fetchList();
+  if (me !== view) return;
+  const { source, none } = sourceList();
+  const shown = source.filter((x) => x[1] >= 3), rare = source.filter((x) => x[1] < 3);
+  const row = ([n, c]) => `<a class="tr" href="#/source/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
+  app.innerHTML = `${NAV}
+    <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes.</p></div>
+    <div class="tgroup">
+      ${shown.length ? `<div class="trows">${shown.map(row).join('')}</div>` : ''}
+      ${rare.length ? `<details ${shown.length ? '' : 'open'}><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row).join('')}</div></details>` : ''}
+      ${none ? `<p class="meta">${none} ${none === 1 ? 'recipe has' : 'recipes have'} no source noted.</p>` : ''}
+      ${!source.length && !none ? '<p class="meta">Nothing to browse yet.</p>' : ''}
+    </div>`;
   window.scrollTo(0, takeScroll());
 }
 
@@ -867,6 +906,7 @@ function route() {
   const h = location.hash;
   const cat = /^#\/in\/(.+)$/.exec(h);
   const tag = /^#\/tag\/(.+)$/.exec(h);
+  const source = /^#\/source\/(.+)$/.exec(h);
   numberEntry();
   savedScroll[lastHash] = window.scrollY;
   const back = visited.length > 1 && visited[visited.length - 2] === h; // going back to the page before this one
@@ -875,11 +915,13 @@ function route() {
   lastHash = h;
   if (cat) { setCat(decodeURIComponent(cat[1])); showHome(); }
   else if (tag) { setCat('Everything', decodeURIComponent(tag[1])); showHome(); }
+  else if (source) { setCat('Everything', null, decodeURIComponent(source[1])); showHome(); }
   else if (h === '#/tonight') showTonight();
   else if (h === '#/tags') showTags();
+  else if (h === '#/sources') showSources();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }
 addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/(in|tag)\/.*)?$/.test(location.hash)) { wantScroll = window.scrollY; showHome(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && /^(#\/(in|tag|source)\/.*)?$/.test(location.hash)) { wantScroll = window.scrollY; showHome(); } });
 route();
