@@ -3,7 +3,8 @@
 Screenshot a recipe → tap **Share → Recipe Box** → it shows up, cleaned up, in the recipe box.
 
 - A Claude vision model reads the screenshot (long scrolling screenshots are sliced so the text stays readable) and turns it into title, ingredients, method, notes and source.
-- **Tags are automatic.** Each recipe is filed under a meal (Dinner, Breakfast, Sweets, Sides & snacks, Drinks), a main ingredient, a time, and occasions (Holiday, Cold-weather, Summer). Dietary tags (Gluten-free, Lactose-free, Dairy-free, Vegetarian, Vegan, Nut-free, Egg-free) are added **only when the screenshot itself says so**, never guessed from the ingredients. Any tag can be changed by hand on the recipe page (**Tags → Change**), and a hand-fixed tag survives a re-read.
+- **Tags are automatic.** Each recipe is filed under a meal (Dinner, Breakfast, Sweets, Sides & snacks, Drinks), a main ingredient, a time, and occasions (Holiday, Cold-weather, Summer). Dietary tags (Gluten-free, Lactose-free, Dairy-free, Vegetarian, Vegan, Nut-free, Egg-free) are added **only when the screenshot itself says so**, never guessed from the ingredients. In edit mode, any tag can be changed on the recipe page (**Tags → Change**), and a hand-fixed tag survives a re-read.
+- **Edit mode** (**Settings**, at the bottom of the home screen; off by default, remembered per phone). It adds **Edit recipe** (ingredients, method, notes, source, servings, times, main ingredient) and **Tags → Change**. A field changed by hand is kept through re-reads, and **Revert to original** puts back what was read. It hides tools to keep things simple; it is not a lock.
 - **The Recipe Box is the home screen**: category tiles with counts: Favourites, High-protein, then Dinner (Chicken & turkey, Beef pork & fish, Tofu & plant-based, Soups & stews, Pasta & rice, More dinners), Sweets, and everything else. The groups are worked out in the browser from what the reader stored (see `public/groups.js`, easy to tune; no re-reading needed). Groups with fewer than 3 recipes hide their tile, Tonight? above, and search that looks inside ingredients, not just titles. Search matches whole words ("ice" no longer finds "juice"), puts title matches first, then tags, then ingredients, and "quotes" ask for exact words together (`public/search.js`). A filter button opens a sheet (How long, Dietary, Season; only tags she actually has appear) and the list shows what is switched on as removable chips. A heart on every recipe saves it to Favourites. **Recent** holds the last 10 recipes opened on that phone. On a recipe, **Edit title** renames it (the new title survives re-reads) and **Copy list** puts the ingredients on the clipboard, ready to paste into Notes. **+ Add** (top right) imports screenshots from her camera roll. Pick two to ten at once and it asks *"Are they parts of one recipe?"*; Yes makes one recipe from all of them (any order), and the recipe page keeps every original. More than ten are treated as a batch of separate recipes. The API does the same: a multipart `POST /api/recipes` with several files is one recipe (max 10).
 - **Tonight?** suggests three dinners for how much time she has. It favours recipes she has never made, then the ones she hasn't made in longest, and changes daily. **I made this** on a recipe feeds it.
 - A home-screen web app. Text follows the iPhone's **Larger Text** setting; ingredients and steps are tap-to-tick, and the ticks are remembered on the phone for 12 hours, or until **I made this**; every page but the home screen has **Back** and **Home** at the top; the screen stays awake while cooking.
@@ -96,7 +97,7 @@ When a recipe finishes reading, `src/dupes.js` compares it with the others (plai
 In the app: **+ Add**, then **From a link**. The server fetches the page, uses the recipe data the site embeds (schema.org JSON-LD) or else the page text, and has Claude tidy and tag it, so it costs a small text call, not an image call. It shows up as a "Reading…" card like a screenshot, with the page's photo as the thumbnail when it has one. Instagram, TikTok, Facebook, YouTube and Pinterest links are refused up front (they can't be fetched); sites that block bots or sit behind a paywall fail with "take a screenshot instead". The same link is never added twice. Code: `src/link.js`.
 
 ## Backup and restore
-Open `/backup.html` (not linked from the app, so she never sees it). **Download backup** saves every recipe as a text file (no screenshots). **Choose backup file** restores one: recipes already in the box are left alone, missing ones are added back without their screenshots, and they are never re-read by the AI.
+Open **Settings → Backup and restore** (`/backup.html`). **Download backup** saves every recipe as a text file (no screenshots). **Choose backup file** restores one: recipes already in the box are left alone, missing ones are added back without their screenshots, and they are never re-read by the AI.
 
 ## Adding tags to an existing box
 
@@ -105,7 +106,8 @@ Recipes read before tags existed are re-read once, automatically, the first time
 ## Not built yet (good next steps)
 
 - Automatic backups. Today a backup is a manual download (`/backup.html`) and holds recipe text only, not screenshots. A weekly scheduled copy (for example to Cloudflare R2) would remove the remembering.
-- Editing a recipe's *text* in-app (today: Try again, or delete). Title and tags can already be edited.
+- Renaming or merging a source across all its recipes, and a "Needs attention" list (possibly incomplete, no source, duplicates, failed reads).
+- A light/dark setting.
 - A shopping list, and a photo of the finished dish.
 - Links from Instagram, TikTok and Facebook can't be read (the apps don't allow it); a screenshot is the way in.
 

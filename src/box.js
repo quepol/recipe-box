@@ -3,7 +3,8 @@ import { makeStored, sliceForReading } from './images.js';
 import { readRecipe, readRecipeFromText, ReaderError } from './reader.js';
 import { cleanUrl, fetchPage, pageToRecipeText, pageAddress, fetchImage, sniffShared, fromLink, LinkError } from './link.js';
 import { findDuplicate, signature } from './dupes.js';
-import { cleanTags, tidyTitle, COURSES } from '../public/tags.js';
+import { cleanTags, tidyTitle } from '../public/tags.js';
+import { cleanEdits, recordEdit, keepEdits, revertEdits } from './edits.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
@@ -90,7 +91,7 @@ export class Box extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep)?$/.exec(path);
+    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep|\/revert)?$/.exec(path);
 
     if (path === '/api/export' && request.method === 'GET') return this.exportAll();
     if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
@@ -119,6 +120,12 @@ export class Box extends DurableObject {
       this.patch(m[1], { madeAt: made === false ? null : Date.now() });
       return json({ ok: true, madeAt: this.get(m[1]).madeAt });
     }
+    if (m?.[1] && m[2] === '/revert' && request.method === 'POST') {
+      const r = this.get(m[1]);
+      if (!r) return json({ error: 'not found' }, 404);
+      this.patch(m[1], revertEdits(r));
+      return json(this.get(m[1]));
+    }
     if (m?.[1] && m[2] === '/keep' && request.method === 'POST') {
       if (!this.get(m[1])) return json({ error: 'not found' }, 404);
       this.patch(m[1], { dup: null }); // she looked and wants both
@@ -134,17 +141,14 @@ export class Box extends DurableObject {
       const r = this.get(m[1]);
       if (!r) return json({ error: 'not found' }, 404);
       const body = await request.json().catch(() => ({}));
-      if ('course' in body && !COURSES.includes(body.course)) return json({ error: 'unknown course' }, 400);
-      const edit = {};
+      const { edit: fields, error } = cleanEdits(r, body);
+      if (error) return json({ error }, 400);
+      if (Object.keys(fields).length && r.status !== 'ready') return json({ error: 'This one is still being read.' }, 409);
+      const edit = Object.keys(fields).length ? recordEdit(r, fields) : {};
       if ('title' in body) {
         const title = String(body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
         if (!title) return json({ error: 'The title can’t be empty.' }, 400);
         Object.assign(edit, { title, titleEdited: true }); // a re-read keeps her wording
-      }
-      if (['course', 'diet', 'occasions'].some((k) => k in body)) {
-        const t = cleanTags({ ...r, ...body });
-        // Only the fields a person may change; everything else the reader owns.
-        Object.assign(edit, { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
       }
       if ('incomplete' in body) Object.assign(edit, body.incomplete ? { incomplete: true, incompleteDismissed: false } : { incomplete: false, incompleteDismissed: true });
       this.patch(m[1], edit);
@@ -311,39 +315,41 @@ export class Box extends DurableObject {
     }
   }
 
-  // Fresh tags from the reader, unless a person has already fixed them by hand.
-  tagsFor(id, r) {
-    const t = cleanTags(r);
-    const cur = this.get(id);
-    return cur?.tagsEdited
-      ? { main: t.main, totalMinutes: t.totalMinutes }
-      : { course: t.course, main: t.main, totalMinutes: t.totalMinutes, diet: t.diet, occasions: t.occasions };
-  }
-
   // Common to screenshots and links: store what the reader found.
   async save(id, r, extra = {}) {
-    if (!r.is_recipe) {
-      return this.patch(id, { status: 'failed', error: r.problem || "This doesn't look like a recipe.", ...extra });
-    }
+    if (!r.is_recipe) return this.fail(id, { error: r.problem || "This doesn't look like a recipe.", ...extra });
+    const cur = this.get(id);
     this.patch(id, {
       status: 'ready',
       error: null,
       detail: '',
-      title: this.get(id)?.titleEdited ? this.get(id).title : tidyTitle(r.title),
-      description: r.description || '',
-      servings: r.servings || '',
-      prepTime: r.prep_time || '',
-      cookTime: r.cook_time || '',
-      ingredients: (r.ingredients || []).filter((g) => g.items?.length),
-      steps: r.steps || [],
-      notes: r.notes || '',
-      source: r.source || '',
-      incomplete: this.get(id)?.incompleteDismissed ? false : !!r.incomplete, // once she has dismissed the warning, a re-read keeps it dismissed
       v: SCHEMA,
-      ...extra,
-      ...this.tagsFor(id, r),
+      // Anything a person has changed by hand stays as they left it.
+      ...keepEdits(cur, {
+        title: cur?.titleEdited ? cur.title : tidyTitle(r.title),
+        description: r.description || '',
+        servings: r.servings || '',
+        prepTime: r.prep_time || '',
+        cookTime: r.cook_time || '',
+        ingredients: (r.ingredients || []).filter((g) => g.items?.length),
+        steps: r.steps || [],
+        notes: r.notes || '',
+        source: r.source || '',
+        incomplete: cur?.incompleteDismissed ? false : !!r.incomplete, // once she has dismissed the warning, a re-read keeps it dismissed
+        ...extra,
+        ...cleanTags(r),
+      }),
     });
     this.checkDup(id);
+  }
+
+  // A read that didn't work. A recipe fixed by hand stays in the box as it was, rather than turning into a failed card.
+  fail(id, data) {
+    if (this.get(id)?.original) {
+      const { error, detail, ...rest } = data;
+      return this.patch(id, { ...rest, status: 'ready', error: null });
+    }
+    this.patch(id, { status: 'failed', ...data });
   }
 
   async readLink(id, cur) {
@@ -353,7 +359,7 @@ export class Box extends DurableObject {
     if (page.text.length < 150) throw new LinkError("I couldn't find a recipe on that page. Take a screenshot instead.", 'page text too short');
     const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url || 'shared from Safari' });
     if (!r.is_recipe) {
-      return this.patch(id, { status: 'failed', error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
+      return this.fail(id, { error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
     }
     const host = cur.url ? new URL(cur.url).hostname.replace(/^(www|m)\./, '') : '';
     await this.save(id, r, { source: r.source || host, pageText: undefined, pageImage: undefined });
@@ -385,8 +391,7 @@ export class Box extends DurableObject {
       await this.save(id, await readRecipe(this.env, slices));
     } catch (e) {
       console.error('read failed', id, e?.message || e);
-      this.patch(id, {
-        status: 'failed',
+      this.fail(id, {
         error: (e instanceof ReaderError || e instanceof LinkError) && e.userMessage ? e.userMessage : "I couldn't read this one. Tap Try again.",
         detail: `${this.get(id)?.url ? `Tried ${this.get(id).url} · ` : ''}${String(e?.message || e)}`.slice(0, 400), // technical reason, shown small on the card
       });

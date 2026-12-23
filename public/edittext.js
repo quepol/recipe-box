@@ -1,0 +1,26 @@
+// Recipe lists as plain text, one thing per line, which is far easier to fix on a phone than a row of boxes.
+// A line ending in ":" is a heading. A lone ":" starts a group with no heading (only needed after a headed one).
+const clean = (text) => String(text).split('\n').map((l) => l.trim()).filter(Boolean);
+
+export function ingredientsToText(groups = []) {
+  return groups.map((g, i) => [
+    ...(g.section ? [`${g.section.replace(/:+$/, '')}:`] : i ? [':'] : []),
+    ...g.items,
+  ].join('\n')).join('\n\n');
+}
+
+export function textToIngredients(text) {
+  const groups = [];
+  let cur;
+  for (const l of clean(text)) {
+    if (l.endsWith(':')) groups.push((cur = { section: l.replace(/:+$/, '').trim(), items: [] }));
+    else {
+      if (!cur) groups.push((cur = { section: '', items: [] }));
+      cur.items.push(l);
+    }
+  }
+  return groups.filter((g) => g.items.length);
+}
+
+export const stepsToText = (steps = []) => steps.join('\n\n');
+export const textToSteps = clean;
