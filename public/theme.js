@@ -7,7 +7,7 @@
     try { choice = JSON.parse(localStorage.getItem('rb:theme')) || 'light'; } catch {}
     const dark = choice === 'dark' || (choice === 'auto' && system.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#17110d' : '#fbf7f0');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#181514' : '#fbf7f0');
   };
   apply();
   system.addEventListener('change', apply);

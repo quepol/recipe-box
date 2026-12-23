@@ -270,19 +270,21 @@ img.shot.noimg { display: none; }
 .rform textarea { resize: vertical; }
 .formbar { display: flex; justify-content: space-between; margin: -.4rem -1rem 0; padding: 0 1rem; background: var(--bg); border-bottom: 1px solid var(--line); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; box-shadow: 0 -4rem 0 var(--bg); }
 
-/* dark ("Warm Kitchen"), chosen in Settings: see theme.js */
+/* dark ("Charcoal & Brick"), chosen in Settings: see theme.js.
+   --fill is the light theme's red-orange, for solid shapes under white text; --accent is it lightened to read as text on dark. */
 :root[data-theme=dark] {
   color-scheme: dark;
-  --bg: #17110d; --card: #3a2e25; --ink: #f6eddf; --muted: #cdbba5; --line: #5e4c3d; --edge: #8a725b;
-  --accent: #f09066; --accent-ink: #22140c; --ok: #a9dcb7; --ok-bg: #24402e; --tag: #4b3b2e; --warn: #f0c46a; --warn-bg: #43351a; --why: #f5a582;
+  --bg: #181514; --card: #322d2b; --ink: #f3ede6; --muted: #c4bab2; --line: #4f4845; --edge: #7d736d;
+  --accent: #db7e66; --fill: #b5441c; --accent-ink: #fff; --ok: #a9dcb7; --ok-bg: #24402e; --tag: #433d3a; --warn: #f0c46a; --warn-bg: #43351a; --why: #e8937c;
 }
 /* colours written out above for the light theme */
-:root[data-theme=dark] :is(.btn.solid, .chip.on, ol.steps li::before, .badge) { color: var(--accent-ink); }
+:root[data-theme=dark] :is(.add, .btn.solid, .chip.on, .badge, .vtabs button.on) { background: var(--fill); border-color: var(--fill); color: #fff; }
+:root[data-theme=dark] ol.steps li::before { background: var(--fill); color: #fff; } /* on its own: :is() cannot hold ::before */
 :root[data-theme=dark] :is(.btn.on, .row .box, .evidence span) { color: var(--bg); }
 :root[data-theme=dark] :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
-:root[data-theme=dark] :is(.tonight, .favbtn.on, .cmpcard.new small) { background: #4a2c1d; }
-:root[data-theme=dark] :is(.favbtn.on, .cmpcard.new small) { color: #ffb08c; }
-:root[data-theme=dark] .tonight span { color: #e2cdbd; }
+:root[data-theme=dark] :is(.tonight, .favbtn.on, .cmpcard.new small) { background: #3b2a28; }
+:root[data-theme=dark] :is(.favbtn.on, .cmpcard.new small) { color: #f0a58f; }
+:root[data-theme=dark] .tonight span { color: #d9c9c1; }
 :root[data-theme=dark] .cmpcard:not(.new) small { color: var(--muted); }
 :root[data-theme=dark] .pill.warn { color: var(--warn); }
 :root[data-theme=dark] .card.failed { border-color: #a9604a; }

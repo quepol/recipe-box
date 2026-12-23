@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/sources.test.js test/tagmatch.test.js test/search.test.js test/flow.test.js test/groups.test.js test/titles.test.js test/dupes.test.js test/link.test.js test/edits.test.js test/sourcenames.test.js test/lookalike.test.js test/backups.test.js"
+    "test": "node --test test/sources.test.js test/tagmatch.test.js test/search.test.js test/flow.test.js test/groups.test.js test/titles.test.js test/dupes.test.js test/link.test.js test/edits.test.js test/sourcenames.test.js test/lookalike.test.js test/backups.test.js test/colours.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.176.0"
