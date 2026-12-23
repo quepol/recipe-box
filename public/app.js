@@ -470,8 +470,8 @@ function freshRow(r, redraw) {
 }
 
 // ---------- all the tags, with counts ----------
-// Counted from the recipes already on the phone. A main ingredient is counted once, under its own wording
-// ("Cookies" and "Cookie" together; "Chicken thighs" separate), so tapping "Chicken" can show a few more than its count.
+// Counted from the recipes already on the phone. Each main ingredient's count is what its page will show (hasTag, the same
+// test), so "Caramel" counts "Caramel sauce" and "Caramel slice" too, and a recipe can sit under more than one row.
 function tagGroups() {
   const list = ready();
   const count = (test) => list.filter(test).length;
@@ -484,7 +484,9 @@ function tagGroups() {
     const m = mains.get(key) || mains.set(key, { forms: new Map(), n: 0 }).get(key);
     m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
   }
-  const main = [...mains.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const main = [...mains.values()].map((m) => [...m.forms].sort((a, b) => b[1] - a[1])[0][0])
+    .map((label) => [label, count((r) => hasTag(r, label))])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return [
     ['Meal', named(COURSES, (r, n) => r.course === n)],
     ['Dietary', named(DIETS, (r, n) => r.diet.includes(n))],
