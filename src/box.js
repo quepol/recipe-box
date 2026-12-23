@@ -406,6 +406,6 @@ const summary = (r, byId) => ({
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
-  pages: r.pages || 1, link: fromLink(r), url: r.url || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
+  pages: r.pages || 1, link: fromLink(r), url: r.url || '', source: r.source || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });
