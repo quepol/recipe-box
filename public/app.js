@@ -103,7 +103,7 @@ const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
 // Where a recipe came from (see sources.js): an Instagram account, a website or publication, or nothing noted.
-const srcOf = (r) => (r._src ||= sourceInfo(r.source, r.url));
+const srcOf = (r) => r.sourceAs || (r._src ||= sourceInfo(r.source, r.url)); // sourceAs: renamed or merged by hand
 const inSource = (r, key) => (key === IG_ALL ? srcOf(r).kind === 'instagram' : srcOf(r).key === key);
 const LISTED = new Set([...COURSES, ...DIETS, ...OCCASIONS, 'Quick', 'Involved'].map((x) => x.toLowerCase()));
 const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase())
@@ -305,6 +305,7 @@ async function showHome() {
   app.innerHTML = `
     ${inCatView ? nav() : ''}
     <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : `${editBadge()}<button class="add" id="add">+ Add</button>`}</div>
+    ${ui.source && editMode() && ![IG_ALL, NONE, 'ig:'].includes(ui.source) ? '<div><button class="favbtn" id="rename">Rename or merge</button></div><div id="merged" hidden></div>' : ''}
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
     <div class="searchrow">
@@ -324,6 +325,7 @@ async function showHome() {
   const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
   if ($('add')) $('add').onclick = () => openAdd(() => $('file').click(), afterAdd);
   if ($('refresh')) $('refresh').onclick = refreshApp;
+  if ($('rename')) sourceTools(ui.source, $('rename'), $('merged'), () => me === view);
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;
@@ -353,6 +355,7 @@ async function showHome() {
   function draw() {
     const all = ready();
     const pool = catPool();
+    if (ui.source) app.querySelector('h1').textContent = sourceTitle(ui.source); // the saved list may have had an older name
     const defs = flagDefs();
     for (const key of [...ui.flags]) if (!defs.some((d) => d.key === key)) ui.flags.delete(key);
     const shown = matches();
@@ -549,12 +552,77 @@ async function showSources() {
       ${items.some((e) => e.n < 2) ? `<details><summary>${fold} (${items.filter((e) => e.n < 2).length})</summary><div class="trows ${cls}">${items.filter((e) => e.n < 2).map(row).join('')}</div></details>` : ''}</div>` : '';
   const allIg = igTotal ? row({ key: IG_ALL, label: 'All of Instagram', n: igTotal }) : '';
   app.innerHTML = `${nav()}
-    <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes.</p></div>
+    <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes${editMode() ? ', rename it or merge it' : ''}.</p></div>
     ${group('Websites & publications', web, 'Used once')}
     ${group('Instagram', ig, 'Accounts with one recipe', allIg, 'one')}
     ${none ? `<div class="tgroup"><h2 class="tsec">Not noted</h2><div class="trows">${row(none)}</div></div>` : ''}
     ${all.length ? '' : '<p class="meta">Nothing to browse yet.</p>'}`;
   window.scrollTo(0, takeScroll());
+}
+
+// Edit mode, on one source's page: rename it, merge it into another, or take a merged one back out.
+function sourceTools(key, button, merged, current) {
+  // The list is fetched again and the page follows the source to wherever it now lives.
+  const moved = async (next) => {
+    await fetchList();
+    if (!current()) return;
+    if (typeof next === 'function') next = next();
+    ui.source = next;
+    history.replaceState(history.state, '', `#/source/${encodeURIComponent(next)}`);
+    lastHash = location.hash; visited[visited.length - 1] = location.hash;
+    showHome();
+  };
+  button.onclick = () => {
+    const list = sourceList();
+    const me = list.find((e) => e.key === key);
+    if (!me) return;
+    openRename(me, list.filter((e) => e.key !== key && e.kind !== 'none' && e.key !== 'ig:'), moved);
+  };
+  api('/api/sources').then((all) => {
+    const mine = Array.isArray(all) ? all.filter((e) => e.key === key) : [];
+    if (!mine.length || !current()) return;
+    // With no recipe of its own under this name, the one entry is a rename rather than something merged in.
+    const own = ready().some((r) => sourceInfo(r.source, r.url).key === key);
+    const renamed = (e) => e.from === key || (!own && mine.length === 1);
+    merged.hidden = false;
+    merged.innerHTML = mine.map((e, i) => `<p class="meta">${renamed(e) ? 'Renamed from' : 'Includes'} ${esc(e.was)} · <button class="link" data-i="${i}">${renamed(e) ? 'Undo' : 'Separate'}</button></p>`).join('');
+    merged.querySelectorAll('[data-i]').forEach((b) => (b.onclick = async () => {
+      const { from } = mine[b.dataset.i];
+      await send('/api/sources/separate', 'POST', { from });
+      await moved(() => (sourceList().some((e) => e.key === key) ? key : from)); // an undone rename goes back to the old name
+    }));
+  }).catch(() => {});
+}
+
+function openRename(source, others, moved) {
+  const sc = el(`<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rq">
+    <div class="sheethead"><h2 id="rq">Rename or merge</h2><button class="xbtn" id="rx" aria-label="Close">✕</button></div>
+    <form class="rform"><label><b>Name</b><input name="name" type="text" maxlength="100" autocomplete="off" value="${esc(source.label)}"></label><button class="btn solid">Save name</button></form>
+    ${others.length ? `<div class="fgroup"><h3>Or merge into</h3><div class="trows one">${others.map((e, i) => `<button class="tr" data-i="${i}"><span>${esc(e.label)}</span><small>${e.n}</small></button>`).join('')}</div></div>` : ''}
+  </div></div>`);
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  const change = async (body) => {
+    const res = await send('/api/sources', 'POST', { from: source.key, ...body });
+    if (res.error) return toast(res.error);
+    close();
+    await moved(res.key);
+  };
+  sc.querySelector('#rx').onclick = close;
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+  sc.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = e.target.elements.name.value.trim();
+    if (name === source.label) return close();
+    change({ name });
+  };
+  sc.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => {
+    const to = others[b.dataset.i];
+    if (confirm(`Merge “${source.label}” into “${to.label}”? ${source.n === 1 ? '1 recipe moves' : `${source.n} recipes move`}.`)) change({ into: to.key });
+  }));
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+  sc.querySelector('#rx').focus();
 }
 
 // ---------- settings ----------
@@ -663,7 +731,7 @@ async function showRecipe(id) {
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
-      ${r.source ? `<p class="meta" style="margin-top:1rem">From ${esc(r.source)}</p>` : ''}
+      ${r.sourceAs || r.source ? `<p class="meta" style="margin-top:1rem">From ${esc(r.sourceAs?.label || r.source)}</p>` : ''}
       ${r.url ? `<p class="meta"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
       ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
       ${r.url && !r.pages ? '' : Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}

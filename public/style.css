@@ -255,6 +255,7 @@ img.shot.noimg { display: none; }
 .switch::after { content: ''; position: absolute; top: .2rem; left: .2rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #fff; transition: left .15s; }
 [aria-checked=true] .switch { background: var(--ok); }
 [aria-checked=true] .switch::after { left: 1.5rem; }
+.trows button.tr { border-width: 0 0 1px; border-style: solid; border-color: var(--line); background: none; font: inherit; font-weight: 700; text-align: left; }
 .rform { display: flex; flex-direction: column; gap: 1rem; }
 .rform label { display: flex; flex-direction: column; gap: .25rem; }
 .rform small { color: var(--muted); font-size: .8rem; }
