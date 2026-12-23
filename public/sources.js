@@ -34,6 +34,11 @@ function instagram(handle, label) {
   return { kind: 'instagram', key: 'ig:' + final, label: '@' + final };
 }
 
+// A screenshot from social media, or from nowhere we know of: if it's cut off, there is no page to go back and check.
+// A link has its page, and a screenshot from a named website can be looked up.
+const SOCIAL = /\b(?:instagram|tiktok|facebook|pinterest|youtube|reddit)\b/i;
+export const noWayBack = (r, info) => !r.url && (info.kind !== 'web' || SOCIAL.test(r.source || ''));
+
 export function sourceInfo(raw, url = '') {
   let s = String(raw ?? '').replace(/\s+/g, ' ').trim();
   if (!s) {

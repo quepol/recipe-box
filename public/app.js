@@ -1,6 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
-import { sourceInfo, IG_ALL, NONE } from '/sources.js';
+import { sourceInfo, noWayBack, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
@@ -669,12 +669,15 @@ function attention() {
   return {
     failed: recipes.filter((r) => r.status === 'failed'),
     dups: list.filter((r) => r.dup),
-    incomplete: list.filter((r) => r.incomplete),
+    incomplete: list.filter((r) => r.incomplete && !noWayBack(r, srcOf(r))),
     noSource: list.filter((r) => ['none', 'ig:'].includes(srcOf(r).key) && !ignored.has(`source:${r.id}`)),
     pairs: lookalikes(sourceList().filter((e) => e.kind !== 'none' && e.key !== 'ig:'), ignored),
   };
 }
 const attentionCount = () => Object.values(attention()).reduce((n, x) => n + x.length, 0);
+// Cut off with nothing to check them against: kept out of the list and its count, folded away at the bottom.
+const cutOff = () => ready().filter((r) => r.incomplete && noWayBack(r, srcOf(r)));
+let cutOffOpen = false;
 
 async function showAttention() {
   stopPolling(); releaseWake();
@@ -701,10 +704,11 @@ async function showAttention() {
     };
     section('Couldn’t be read', a.failed, (r) => statusCard(r, showAttention));
     section('Possible duplicates', a.dups, (r) => item(r, ['Compare', () => askDuplicate(r, draw)]));
-    section('Possibly incomplete', a.incomplete, (r) => item(r, ['It’s fine', async () => {
+    const partial = (r) => item(r, ['It’s fine', async () => {
       await send(`/api/recipes/${r.id}`, 'PATCH', { incomplete: false });
       r.incomplete = false; save('list', recipes); drop(`r:${r.id}`); draw();
-    }]));
+    }]);
+    section('Possibly incomplete', a.incomplete, partial);
     section('No source', a.noSource, (r) => item(r, ['Add source', async () => {
       const source = await askTitle('', 'Add source', 'An @account or a website name.');
       if (!source) return;
@@ -725,6 +729,15 @@ async function showAttention() {
       c.querySelector('[data-a=no]').onclick = async () => { await ignore(pairKey(keep, other)); draw(); };
       return c;
     });
+    const stuck = cutOff();
+    if (stuck.length) {
+      const d = el(`<details class="tgroup stuck"><summary>Cut-off screenshots (${stuck.length})</summary><p class="meta">From social media or with no source, so there’s no page to check them against.</p></details>`);
+      // Built only when opened: there can be hundreds.
+      const fill = () => { if (d.open && !d.querySelector('.todo')) d.append(...stuck.map(partial)); };
+      d.open = cutOffOpen; fill();
+      d.ontoggle = () => { cutOffOpen = d.open; fill(); };
+      app.append(d);
+    }
     window.scrollTo(0, y);
   };
   draw();

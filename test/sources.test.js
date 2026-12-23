@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sourceInfo, NONE } from '../public/sources.js';
+import { sourceInfo, noWayBack, NONE } from '../public/sources.js';
 
 const key = (s, url) => sourceInfo(s, url).key;
 const same = (...xs) => assert.equal(new Set(xs.map((x) => key(x))).size, 1, xs.join(' | '));
@@ -60,4 +60,11 @@ test('on a real list of 169 source names, nothing is lost and the known repeats 
   const kinds = { instagram: 0, web: 0 };
   for (const e of by.values()) kinds[e.kind] += e.n;
   assert.ok(kinds.instagram >= 130 && kinds.instagram <= 145, JSON.stringify(kinds));
+});
+
+test('which cut-off recipes have nothing to check against', () => {
+  const stuck = (source, url = '') => noWayBack({ source, url }, sourceInfo(source, url));
+  for (const s of ['@frasercooks', 'evry_studio on Instagram', 'TikTok', 'Sam on TikTok', 'Pinterest', '']) assert.ok(stuck(s), s);
+  assert.ok(!stuck('Smitten Kitchen'));
+  assert.ok(!stuck('', 'https://example.com/pie'));
 });
