@@ -8,7 +8,7 @@ html { font: -apple-system-body; font-size: max(1.0625rem, 17px); -webkit-text-s
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, system-ui, sans-serif; line-height: 1.4;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-main { max-width: 42rem; margin: 0 auto; padding: 1rem 1rem 6rem; display: flex; flex-direction: column; gap: .8rem; }
+main { max-width: 42rem; margin: 0 auto; padding: 1rem 1rem 2rem; display: flex; flex-direction: column; gap: .8rem; }
 h1 { font-size: 1.7rem; margin: 0; line-height: 1.12; font-weight: 800; }
 h2 { font-size: 1.3rem; margin: 1.1rem 0 0; }
 p { margin: .3rem 0; }
@@ -200,7 +200,7 @@ img.shot.noimg { display: none; }
 .foot button, .foot a { min-height: 2.4rem; padding: 0 .7rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; display: flex; align-items: center; }
 .foot .links { display: flex; align-items: center; gap: .3rem; }
 .foot p { margin: 0; }
-.foot { margin-bottom: -3.5rem; }
+.foot { margin-bottom: -1rem; }
 
 /* add sheet */
 .lbl { font-weight: 700; font-size: .95rem; color: var(--muted); margin-bottom: -.4rem; }
