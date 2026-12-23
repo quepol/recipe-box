@@ -76,7 +76,7 @@ function noteOpened(id) {
 }
 
 // What she was looking at, so coming back from a recipe lands her where she was.
-const ui = { made: false, q: '', cat: null, tag: null, source: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
+const ui = { q: '', cat: null, tag: null, source: null, time: 'any', flags: new Set(), tonight: { time: 'any', page: 0 } };
 // Scroll memory: every page starts at the top, except when she goes Back, which returns her to where she was.
 const savedScroll = {}; // hash -> scroll position when she left it
 const visited = [];     // hashes in the order she opened them
@@ -132,6 +132,8 @@ const timeOk = (r) => ui.time === 'any' || (r.totalMinutes && r.totalMinutes <= 
 function flagDefs() {
   const list = catPool();
   const defs = [];
+  const t = terms(); // "Made it" is offered only when this view, and any search in it, includes something she has made
+  if (list.some((r) => r.madeAt && (!t.length || score(r, t) > 0))) defs.push({ key: 'Made it', label: 'Made it', group: 'Cooking', test: (r) => !!r.madeAt });
   for (const o of OCCASIONS) if (list.some((r) => r.occasions.includes(o))) defs.push({ key: o, label: o, group: 'Season', test: (r) => r.occasions.includes(o) });
   for (const d of DIETS) if (list.some((r) => r.diet.includes(d))) defs.push({ key: d, label: d, group: 'Dietary', test: (r) => r.diet.includes(d) });
   return defs;
@@ -147,7 +149,7 @@ function matches() {
 }
 
 function setCat(cat, tag = null, source = null) {
-  if (ui.cat !== cat || ui.tag !== tag || ui.source !== source) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); ui.made = false; }
+  if (ui.cat !== cat || ui.tag !== tag || ui.source !== source) { ui.q = ''; ui.time = 'any'; ui.flags.clear(); }
   ui.cat = cat; ui.tag = tag; ui.source = source;
 }
 
@@ -194,7 +196,7 @@ function openFilters(onChange) {
     const active = ui.time !== 'any' || ui.flags.size > 0;
     sheet.innerHTML = `<div class="sheethead"><h2>Filter</h2><button class="xbtn" id="fx" aria-label="Close">✕</button></div>
       ${hasTime ? `<div class="fgroup"><h3>How long</h3><div class="chips">${TIMES.map(([k, l]) => `<button class="chip ${ui.time === k ? 'on' : ''}" aria-pressed="${ui.time === k}" data-time="${k}">${l}</button>`).join('')}</div></div>` : ''}
-      ${group('Dietary')}${group('Season')}
+      ${group('Cooking')}${group('Dietary')}${group('Season')}
       ${!hasTime && !defs.length ? '<p class="meta">Nothing to filter by yet. Tags show up as recipes are added.</p>' : ''}
       <button class="btn solid" id="fshow">Show ${n} ${n === 1 ? 'recipe' : 'recipes'}</button>
       ${active ? '<button class="link fclear" id="fclear">Clear all filters</button>' : ''}`;
@@ -376,16 +378,11 @@ async function showHome() {
     if (ui.source) app.querySelector('h1').textContent = sourceTitle(ui.source); // the saved list may have had an older name
     const defs = flagDefs();
     for (const key of [...ui.flags]) if (!defs.some((d) => d.key === key)) ui.flags.delete(key);
-    const found = matches();
+    const shown = matches();
     const t = terms();
     const nFilters = (ui.time !== 'any' ? 1 : 0) + ui.flags.size;
     const filtering = t.length > 0 || nFilters > 0;
     const tilesView = ui.cat === null && !filtering;
-    // "Made it" is offered only when what is showing includes something she has made.
-    const anyMade = !tilesView && found.some((r) => r.madeAt);
-    if (!anyMade) ui.made = false;
-    const shown = ui.made ? found.filter((r) => r.madeAt) : found;
-    const narrowed = filtering || ui.made;
 
     $('qclear').hidden = ui.q === '';
     $('filt').hidden = all.length === 0;
@@ -395,14 +392,13 @@ async function showHome() {
 
     // what is switched on, each one removable
     const active = [...(ui.time !== 'any' ? [['time', timeLabel(ui.time)]] : []), ...[...ui.flags].map((f) => [f, f])];
-    $('active').hidden = active.length === 0 && !anyMade;
-    $('active').innerHTML = (anyMade ? `<button class="chip ${ui.made ? 'on' : ''}" aria-pressed="${ui.made}" id="onlymade">✓ Made it</button>` : '') + active.map(([k, l]) => `<button class="chip on" data-x="${esc(k)}" aria-label="Remove ${esc(l)}">${esc(l)} ✕</button>`).join('');
-    if (anyMade) $('onlymade').onclick = () => { ui.made = !ui.made; draw(); $('onlymade')?.focus({ preventScroll: true }); };
+    $('active').hidden = active.length === 0;
+    $('active').innerHTML = active.map(([k, l]) => `<button class="chip on" data-x="${esc(k)}" aria-label="Remove ${esc(l)}">${esc(l)} ✕</button>`).join('');
     $('active').querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { b.dataset.x === 'time' ? (ui.time = 'any') : ui.flags.delete(b.dataset.x); draw(); }));
 
     $('count').hidden = tilesView || all.length === 0;
-    $('count').innerHTML = `<span>${narrowed ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !narrowed ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${narrowed ? '<button id="clear">Clear all</button>' : ''}`;
-    if (narrowed) $('clear').onclick = () => { ui.made = false; ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
+    $('count').innerHTML = `<span>${filtering ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !filtering ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
+    if (filtering) $('clear').onclick = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
 
     // recipes still being read, or that failed, sit on top when nothing is filtered
     const st = $('status');
