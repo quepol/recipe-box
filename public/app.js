@@ -44,6 +44,16 @@ const send = (path, method, body) => api(path, { method, headers: { 'content-typ
 const editMode = () => load('editMode') === true;
 const editBadge = () => (editMode() ? '<a class="editbadge" href="#/settings">Editing</a>' : '');
 
+// Light and dark (see theme.js). The footer switch flips what is showing; Settings also offers Match iPhone.
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function setTheme(choice) {
+  save('theme', choice);
+  dispatchEvent(new Event('rb:theme'));
+}
+const themeSwitch = () => `<button id="theme" aria-label="Switch to ${isDark() ? 'light' : 'dark'}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${isDark()
+  ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>'
+  : '<path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.5 8.5 0 1 0 10.500 10.500z"/>'}</svg></button>`;
+
 // The bar at the top of every page but the home screen.
 const nav = () => `<nav class="navbar"><button class="navlink" data-nav="back">‹ Back</button>${editBadge()}<button class="navlink" data-nav="home"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></button></nav>`;
 
@@ -321,12 +331,17 @@ async function showHome() {
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
     ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><span>Browse by:</span><a class="link" href="#/tags">Tags</a><span class="sep" aria-hidden="true">|</span><a class="link" href="#/sources">Sources</a></div>'}
-    ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="#/settings">Settings</a></div></footer>'}`;
+    ${inCatView ? '' : `<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="#/settings">Settings</a><span aria-hidden="true">·</span>${themeSwitch()}</div></footer>`}`;
 
   const $ = (id) => app.querySelector('#' + id);
   const afterAdd = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); showHome(); };
   if ($('add')) $('add').onclick = () => openAdd(() => $('file').click(), afterAdd);
   if ($('refresh')) $('refresh').onclick = refreshApp;
+  if ($('theme')) $('theme').onclick = () => {
+    setTheme(isDark() ? 'light' : 'dark');
+    wantScroll = window.scrollY;
+    showHome().then(() => app.querySelector('#theme')?.focus({ preventScroll: true }));
+  };
   if ($('rename')) sourceTools(ui.source, $('rename'), $('merged'), () => me === view);
   $('file').onchange = async (e) => {
     const files = [...e.target.files];
@@ -724,11 +739,18 @@ function showSettings() {
   stopPolling(); releaseWake();
   ++view;
   const on = editMode();
+  const theme = load('theme') || 'light';
   app.innerHTML = `${nav()}
     <h1>Settings</h1>
+    <div class="setting stack"><span id="looks"><b>Appearance</b><small>This phone only.</small></span><div class="chips" role="group" aria-labelledby="looks">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match iPhone']].map(([v, l]) => `<button class="chip ${theme === v ? 'on' : ''}" aria-pressed="${theme === v}" data-theme-choice="${v}">${l}</button>`).join('')}</div></div>
     <button class="setting" id="editmode" role="switch" aria-checked="${on}"><span><b>Edit mode</b><small>Fix a recipe’s ingredients, method, source and tags. This phone only.</small></span><i class="switch" aria-hidden="true"></i></button>
     ${on ? '<a class="setting" href="#/attention"><span><b>Needs attention</b><small>Recipes and sources worth a second look.</small></span><i class="go" aria-hidden="true">›</i></a>' : ''}
     <a class="setting" href="/backup.html"><span><b>Backup and restore</b><small>Save a copy of every recipe, or bring one back.</small></span><i class="go" aria-hidden="true">›</i></a>`;
+  app.querySelectorAll('[data-theme-choice]').forEach((b) => (b.onclick = () => {
+    setTheme(b.dataset.themeChoice);
+    showSettings();
+    app.querySelector(`[data-theme-choice=${b.dataset.themeChoice}]`).focus();
+  }));
   app.querySelector('#editmode').onclick = () => { on ? drop('editMode') : save('editMode', true); showSettings(); app.querySelector('#editmode').focus(); };
   window.scrollTo(0, takeScroll());
 }

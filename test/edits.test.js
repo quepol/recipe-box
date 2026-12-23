@@ -60,7 +60,7 @@ test('ingredient and step text round-trips, with and without headings', () => {
 test('every script the app loads is saved for offline use', () => {
   const file = (p) => fs.readFileSync(new URL(`../public${p}`, import.meta.url), 'utf8');
   const saved = /const FILES = \[(.*?)\]/.exec(file('/sw.js'))[1];
-  const seen = new Set(['/app.js']);
+  const seen = new Set(['/app.js', ...[...file('/index.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1])]);
   for (const p of seen) for (const m of file(p).matchAll(/from '(\/[\w-]+\.js)'/g)) seen.add(m[1]);
   for (const p of seen) assert.ok(saved.includes(`'${p}'`), `${p} is missing from sw.js`);
 });
