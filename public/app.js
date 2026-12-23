@@ -1,6 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
-import { sourceInfo, noWayBack, IG_ALL, NONE } from '/sources.js';
+import { sourceInfo, noWayBack, plain, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
@@ -624,6 +624,36 @@ function sourceTools(key, button, merged, current) {
   }).catch(() => {});
 }
 
+// What the recipe page calls the source: the cleaned name, or nothing when there is none.
+function srcName(r) {
+  const i = srcOf(r);
+  if (i.kind === 'none') return '';
+  return i.key === 'ig:' ? 'Instagram' : i.label;
+}
+
+// The sheet behind the "From …" line: where it came from, the original page, and the way to the rest of that source.
+async function openSource(r) {
+  if (load('list') === null) await fetchList(); // opened straight from a link: the list may not be here yet
+  const i = srcOf(r), name = srcName(r);
+  const n = sourceList().find((e) => e.key === i.key)?.n || 1;
+  const raw = (r.source || '').trim();
+  const note = raw && plain(raw) !== plain(name) ? `<p class="srcnote"><small>As noted on the ${r.url ? 'page' : 'screenshot'}</small>${esc(raw)}</p>` : '';
+  const sc = el(`<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="srq">
+    <div class="sheethead"><h2 id="srq">${esc(name)}</h2><button class="xbtn" id="srx" aria-label="Close">✕</button></div>
+    <p class="meta" style="font-size:.95rem;margin:0">${r.url ? 'Added from a link.' : 'Added from a screenshot.'}</p>
+    ${note}
+    ${r.url ? `<a class="btn solid" href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a>` : ''}
+    ${n > 1 ? `<a class="link sl" href="#/source/${encodeURIComponent(i.key)}" id="srall">See all ${n} recipes from ${esc(name)} ›</a>` : ''}
+  </div></div>`);
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  sc.querySelector('#srx').onclick = close;
+  if (sc.querySelector('#srall')) sc.querySelector('#srall').onclick = close;
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+}
+
 function openRename(source, others, moved) {
   const sc = el(`<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rq">
     <div class="sheethead"><h2 id="rq">Rename or merge</h2><button class="xbtn" id="rx" aria-label="Close">✕</button></div>
@@ -876,13 +906,13 @@ async function showRecipe(id) {
       <div class="actionrow"><button class="favbtn ${r.favAt ? 'on' : ''}" id="fav" aria-pressed="${!!r.favAt}">${heartSvg(!!r.favAt)}<span>Favourite</span></button><button class="favbtn" id="editTitle"><svg class="hrt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg><span>Edit title</span></button>${editMode() ? '<button class="favbtn" id="editAll">Edit recipe</button>' : ''}</div>
       ${facts.length ? `<div class="facts">${facts.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${r.description ? `<p>${esc(r.description)}</p>` : ''}
+      ${srcName(r) ? `<button class="srcline" id="srcline">From ${esc(srcName(r))} ›</button>` : ''}
       ${r.diet.length ? `<div class="pills">${r.diet.map((d) => `<a class="pill diet big" href="#/tag/${encodeURIComponent(d)}">${esc(d)}</a>`).join('')}</div>` : ''}
       ${r.incomplete ? `<div class="banner"><button class="bx" id="dismissBanner" aria-label="Dismiss this warning">✕</button><span>${r.url ? `Part of this recipe may be missing. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a> to check.` : r.pages === 0 ? 'Part of this recipe may be missing from the page that was shared.' : 'Part of this recipe looked cut off in the screenshot. Check the original below.'}</span></div>` : ''}
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
-      ${r.sourceAs || r.source ? `<p class="meta" style="margin-top:1rem">From ${esc(r.sourceAs?.label || r.source)}</p>` : ''}
       ${r.url ? `<p class="meta"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
       ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
       ${r.url && !r.pages ? '' : Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
@@ -907,6 +937,7 @@ async function showRecipe(id) {
       if (res.error) return toast(res.error);
       r = res; render();
     };
+    if ($('#srcline')) $('#srcline').onclick = () => openSource(r);
     $('#copy').onclick = async () => {
       // A real bulleted list for apps that take rich text (Notes turns it into bullets); "• " lines for the rest.
       const html = `<p><b>${esc(r.title)}</b></p>` + r.ingredients.map((g) => `${g.section ? `<p><b>${esc(g.section)}</b></p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
