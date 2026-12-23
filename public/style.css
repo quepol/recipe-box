@@ -228,7 +228,7 @@ img.shot.noimg { display: none; }
 .vtext ul, .vtext ol { margin: 0; padding-left: 1.2rem; } .vtext .vfact { margin-right: .6rem; color: var(--muted); font-size: .85rem; }
 /* Browse by tag + the Tags page */
 #list:empty { display: none; } /* an empty list should not add a gap */
-.browse { align-self: flex-start; display: flex; flex-wrap: wrap; column-gap: 1.6rem; margin-top: -.8rem; } /* pulled up so the text sits one section-gap below the tiles */
+.browse { align-self: stretch; display: flex; justify-content: space-between; column-gap: 1.6rem; margin-top: -.8rem; } /* pulled up so the text sits one section-gap below the tiles */
 .browse .link { min-height: 2.6rem; display: flex; align-items: center; }
 .tgroup { display: flex; flex-direction: column; }
 .tgroup .tsec { margin: .6rem 0 .2rem; grid-column: auto; }
