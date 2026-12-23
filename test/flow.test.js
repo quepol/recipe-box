@@ -395,3 +395,19 @@ test('dismissals on Needs attention are kept and travel with a backup', async ()
   await post('/api/import', backup);
   assert.deepEqual(await (await f('/api/ignored')).json(), [key]);
 });
+
+test('the weekly schedule saves a backup that restores a deleted recipe', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(430, 430, [7, 5, 3], 63) })).json();
+  await until(async () => (await (await f(`/api/recipes/${id}`)).json()).status === 'ready');
+  assert.equal((await f('/cdn-cgi/handler/scheduled')).status, 200);
+  const [latest] = await (await f('/api/backups')).json();
+  assert.match(latest.name, /^recipe-box-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.ok(latest.recipes >= 1);
+  assert.ok((await (await f(`/api/backups/${latest.name}`)).json()).recipes.some((r) => r.id === id));
+  await f(`/api/recipes/${id}`, { method: 'DELETE' });
+  assert.equal((await (await f(`/api/backups/${latest.name}/restore`, { method: 'POST' })).json()).added, 1);
+  assert.equal((await f(`/api/recipes/${id}`)).status, 200);
+  assert.equal((await f('/api/backups', { method: 'POST' })).status, 200);
+  assert.equal((await f('/api/backups/recipe-box-backup-1999-01-01.json')).status, 404);
+  assert.equal((await fetch(`${BASE}/api/backups`)).status, 401);
+});

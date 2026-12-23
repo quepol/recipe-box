@@ -2,11 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Recipe Box backup</title>
 <link rel="stylesheet" href="/style.css">
-<style>main{max-width:36rem;margin:0 auto;padding:1.5rem 1.2rem 3rem;display:flex;flex-direction:column;gap:1rem}a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none}#msg{font-weight:600;min-height:1.5rem}</style>
+<style>main{max-width:36rem;margin:0 auto;padding:1.5rem 1.2rem 3rem;display:flex;flex-direction:column;gap:1rem}a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none}#msg{font-weight:600;min-height:1.5rem}#list{list-style:none;margin:0;padding:0}#list li{display:flex;align-items:center;gap:1.2rem;min-height:3rem;border-bottom:1px solid var(--line)}#list span{flex:1}#list a,#list button{color:var(--accent);font-weight:700;text-decoration:underline;border:0;background:none;padding:0;min-height:2.6rem;display:flex;align-items:center}#auto{font-weight:600}</style>
 </head><body><main>
 <nav class="navbar"><a class="navlink" data-nav="back" href="/#/settings">‹ Back</a><a class="navlink" data-nav="home" href="/"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></a></nav>
 <h1>Backup</h1>
 <p>A copy of every recipe as text. Screenshots are not included.</p>
+<h2>Automatic</h2>
+<p>Saved every Monday. The last 12 are kept.</p>
+<p id="auto" role="status">Checking…</p>
+<ul id="list"></ul>
+<button class="btn" id="now">Back up now</button>
+<h2>Your own copy</h2>
 <a class="btn solid" href="/api/export" download>Download backup</a>
 <h2>Restore</h2>
 <p>Choose a backup file. Recipes already in the box are left alone; only missing ones are added back, without their screenshots.</p>
@@ -16,6 +22,45 @@
 </main>
 <script>
 const msg = document.getElementById('msg'), file = document.getElementById('file');
+const auto = document.getElementById('auto'), list = document.getElementById('list'), now = document.getElementById('now');
+const day = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const added = (d) => `Added ${d.added} recipe${d.added === 1 ? '' : 's'}. ${d.skipped} already there.`;
+
+async function call(path, method = 'GET') {
+  const res = await fetch(path, { method });
+  const d = await res.json();
+  if (!res.ok) throw new Error(d.error || 'That did not work.');
+  return d;
+}
+async function show() {
+  try {
+    const all = await call('/api/backups');
+    const late = all.length && Date.now() - all[0].at > 8 * 86400000; // a week has been missed
+    auto.textContent = !all.length ? 'None yet. The first one is made next Monday, or tap Back up now.'
+      : late ? `⚠️ The last backup was ${day(all[0].at)}. The weekly one may have stopped.` : `Last backup: ${day(all[0].at)}.`;
+    list.replaceChildren(...all.map((b) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span></span><a download>Download</a><button>Restore</button>';
+      li.querySelector('span').textContent = `${day(b.at)} · ${b.recipes} recipe${b.recipes === 1 ? '' : 's'}`;
+      li.querySelector('a').href = `/api/backups/${b.name}`;
+      li.querySelector('button').onclick = async () => {
+        if (!confirm(`Add back anything missing since ${day(b.at)}? Recipes you deleted since then will return.`)) return;
+        msg.textContent = 'Restoring…';
+        try { msg.textContent = added(await call(`/api/backups/${b.name}/restore`, 'POST')); }
+        catch (e) { msg.textContent = e.message; }
+        msg.scrollIntoView({ block: 'nearest' });
+      };
+      return li;
+    }));
+  } catch { auto.textContent = '⚠️ Couldn’t check the automatic backups.'; }
+}
+now.onclick = async () => {
+  now.disabled = true; msg.textContent = '';
+  try { await call('/api/backups', 'POST'); await show(); }
+  catch (e) { auto.textContent = e.message; }
+  now.disabled = false;
+};
+show();
 document.getElementById('pick').onclick = () => file.click();
 file.onchange = async () => {
   const f = file.files[0]; if (!f) return;
@@ -23,7 +68,7 @@ file.onchange = async () => {
   try {
     const res = await fetch('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await f.text() });
     const d = await res.json();
-    msg.textContent = res.ok ? `Added ${d.added} recipe${d.added === 1 ? '' : 's'}. ${d.skipped} already there.` : d.error || 'That did not work.';
+    msg.textContent = res.ok ? added(d) : d.error || 'That did not work.';
   } catch { msg.textContent = 'That did not work.'; }
   file.value = '';
 };

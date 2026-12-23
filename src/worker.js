@@ -11,6 +11,11 @@ function same(a, b) {
 }
 
 export default {
+  // The weekly backup (schedule in wrangler.jsonc). A failure is left to show in the Worker's logs.
+  async scheduled(event, env) {
+    if (env.BACKUPS) await env.BOX.get(env.BOX.idFromName('main')).backup();
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;

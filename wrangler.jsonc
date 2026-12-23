@@ -7,5 +7,8 @@
   "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
   "images": { "binding": "IMAGES" },
+  // Weekly backup of the recipe text. The bucket is created by the first deploy; R2 must be switched on for the account first.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "recipe-box-backups" }],
+  "triggers": { "crons": ["17 9 * * MON"] },
   "observability": { "enabled": true }
 }

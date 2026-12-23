@@ -22,6 +22,8 @@ One Worker serves the app and the API. One Durable Object (SQLite) stores recipe
 
 ## 1. Deploy
 
+**First, once:** in the Cloudflare dashboard open **R2 object storage** and switch it on (it asks for a payment card; the free allowance is far more than this uses). Backups are stored there, and the deploy fails without it.
+
 **Easiest (no command line):** Cloudflare dashboard → **Workers & Pages → Create → Import a repository** → pick this repo → keep the default deploy command (`npx wrangler deploy`). Later pushes to the branch you chose redeploy automatically.
 
 **Or from a terminal:** `npm install && npx wrangler login && npx wrangler deploy`
@@ -97,7 +99,9 @@ When a recipe finishes reading, `src/dupes.js` compares it with the others (plai
 In the app: **+ Add**, then **From a link**. The server fetches the page, uses the recipe data the site embeds (schema.org JSON-LD) or else the page text, and has Claude tidy and tag it, so it costs a small text call, not an image call. It shows up as a "Reading…" card like a screenshot, with the page's photo as the thumbnail when it has one. Instagram, TikTok, Facebook, YouTube and Pinterest links are refused up front (they can't be fetched); sites that block bots or sit behind a paywall fail with "take a screenshot instead". The same link is never added twice. Code: `src/link.js`.
 
 ## Backup and restore
-Open **Settings → Backup and restore** (`/backup.html`). **Download backup** saves every recipe as a text file (no screenshots). **Choose backup file** restores one: recipes already in the box are left alone, missing ones are added back without their screenshots, and they are never re-read by the AI.
+**Automatic:** every Monday (09:17 UTC) the recipe text is saved to the R2 bucket `recipe-box-backups`, and the last 12 are kept. Screenshots are not included. **Settings → Backup and restore** (`/backup.html`) lists them, with **Download**, **Restore** and **Back up now**, and warns if a week has been missed.
+
+**By hand:** on the same page. **Download backup** saves every recipe as a text file (no screenshots). **Choose backup file** restores one: recipes already in the box are left alone, missing ones are added back without their screenshots, and they are never re-read by the AI.
 
 ## Adding tags to an existing box
 
@@ -105,7 +109,7 @@ Recipes read before tags existed are re-read once, automatically, the first time
 
 ## Not built yet (good next steps)
 
-- Automatic backups. Today a backup is a manual download (`/backup.html`) and holds recipe text only, not screenshots. A weekly scheduled copy (for example to Cloudflare R2) would remove the remembering.
+- Backing up screenshots (the weekly copy is recipe text only).
 - A light/dark setting.
 - A shopping list, and a photo of the finished dish.
 - Links from Instagram, TikTok and Facebook can't be read (the apps don't allow it); a screenshot is the way in.
