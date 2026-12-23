@@ -93,7 +93,7 @@ a.pill { text-decoration: none; }
 .facts small { color: var(--muted); font-size: .75rem; }
 .facts b { font-size: 1.1rem; font-weight: 800; }
 .banner { background: var(--warn-bg); color: var(--warn); border-radius: 1rem; padding: .8rem 1rem; }
-.banner .link { display: block; margin-top: .3rem; color: var(--warn); min-height: 2rem; font-size: .9rem; }
+.banner .bx { float: right; width: 2.4rem; height: 2.4rem; margin: -.7rem -.8rem .1rem .3rem; padding: 0; border: 0; background: none; color: var(--warn); font-size: 1rem; line-height: 1; } /* a small x in the corner; the text wraps around it, so it uses the full width */
 .banner a { color: inherit; font-weight: 700; }
 .rows { display: flex; flex-direction: column; }
 .row { display: flex; gap: .8rem; align-items: flex-start; width: 100%; min-height: 3rem; padding: .75rem .1rem; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; }
