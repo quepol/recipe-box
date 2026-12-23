@@ -19,7 +19,7 @@ const WEB_ALIASES = {
 // Instagram accounts that are the same as a website above, or misspelled by the reader
 const HANDLE_ALIASES = { bromabakery: 'Broma Bakery', shreddappens: 'shredhappens', madeleinerascan: 'madelainerascan', nicabm_: 'nicabm' };
 
-const plain = (s) => String(s ?? '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}_@]+/gu, ' ').trim();
+export const plain = (s) => String(s ?? '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}_@]+/gu, ' ').trim();
 const trimHandle = (h) => h.replace(/[._]+$/, '');
 const host = (u) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return ''; } };
 

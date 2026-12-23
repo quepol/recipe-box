@@ -365,3 +365,21 @@ test('a recipe can be fixed by hand, keeps the fix through a re-read, and can be
   assert.deepEqual(back.ingredients, first.ingredients);
   assert.equal(back.source, first.source);
 });
+
+test('a source can be renamed, travels with a backup, and can be separated again', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(420, 420, [8, 6, 4], 52) })).json();
+  const get = async () => (await f(`/api/recipes/${id}`)).json();
+  await until(async () => (await get()).status === 'ready');
+  const post = (p, body) => f(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await f(`/api/recipes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: 'Aunt Jo' }) });
+  assert.equal((await (await post('/api/sources', { from: 'web:aunt jo', name: 'Joanna' })).json()).key, 'web:joanna');
+  assert.equal((await get()).sourceAs.label, 'Joanna');
+  assert.equal((await get()).source, 'Aunt Jo'); // the recipe itself is not rewritten
+  assert.equal((await (await f('/api/recipes')).json()).find((r) => r.id === id).sourceAs.key, 'web:joanna');
+  assert.deepEqual(await (await f('/api/sources')).json(), [{ from: 'web:aunt jo', was: 'Aunt Jo', key: 'web:joanna' }]);
+  const backup = await (await f('/api/export')).json();
+  await post('/api/sources/separate', { from: 'web:aunt jo' });
+  assert.equal((await get()).sourceAs, undefined);
+  await post('/api/import', backup);
+  assert.equal((await get()).sourceAs.label, 'Joanna');
+});

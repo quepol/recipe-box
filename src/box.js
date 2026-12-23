@@ -5,6 +5,7 @@ import { cleanUrl, fetchPage, pageToRecipeText, pageAddress, fetchImage, sniffSh
 import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle } from '../public/tags.js';
 import { cleanEdits, recordEdit, keepEdits, revertEdits } from './edits.js';
+import { natural, resolve, renameSource, separateSource } from './sourcenames.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
@@ -23,7 +24,8 @@ export class Box extends DurableObject {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, created_at INTEGER, status TEXT, error TEXT, hash TEXT, data TEXT DEFAULT '{}');
       CREATE TABLE IF NOT EXISTS images (id TEXT, kind TEXT, part INTEGER, bytes BLOB, PRIMARY KEY (id, kind, part));
-      CREATE INDEX IF NOT EXISTS recipes_hash ON recipes(hash);`);
+      CREATE INDEX IF NOT EXISTS recipes_hash ON recipes(hash);
+      CREATE TABLE IF NOT EXISTS source_names (from_key TEXT PRIMARY KEY, data TEXT);`);
     // Recipes read before tags existed get read once more, automatically.
     let stale = false;
     for (const r of this.all()) {
@@ -68,6 +70,40 @@ export class Box extends DurableObject {
     return out;
   }
 
+  sourceNames() {
+    return Object.fromEntries(this.sql.exec('SELECT * FROM source_names').toArray().map((r) => [r.from_key, JSON.parse(r.data)]));
+  }
+  saveSourceNames(map) {
+    this.sql.exec('DELETE FROM source_names');
+    for (const [k, v] of Object.entries(map)) this.sql.exec('INSERT INTO source_names VALUES (?, ?)', k, JSON.stringify(v));
+  }
+  // A whole recipe as the app sees it, with the source's chosen name if it has one.
+  one(id) {
+    const r = this.get(id);
+    const sourceAs = r && resolve(this.sourceNames(), r);
+    return sourceAs ? { ...r, sourceAs } : r;
+  }
+
+  // Edit mode: rename a source, merge it into another, or take a merged one back out.
+  async sources(request, path) {
+    const map = this.sourceNames();
+    if (path === '/api/sources' && request.method === 'GET') {
+      // Only those some recipe really uses are worth offering to separate.
+      const used = new Set(this.all().map((r) => natural(r).key));
+      return json(Object.entries(map).filter(([from]) => used.has(from)).map(([from, v]) => ({ from, was: v.was, key: v.to.key })));
+    }
+    if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+    const body = await request.json().catch(() => ({}));
+    if (path === '/api/sources/separate') {
+      this.saveSourceNames(separateSource(map, body.from));
+      return json({ ok: true });
+    }
+    const done = renameSource(map, this.all().filter((r) => r.status === 'ready'), body);
+    if (done.error) return json({ error: done.error }, 400);
+    this.saveSourceNames(done.map);
+    return json({ key: done.key });
+  }
+
   // Possible duplicates among recipes that existed before this check: each is compared
   // with the ones saved before it, so the earliest copy is never flagged. Runs once per recipe.
   retroDupes() {
@@ -93,6 +129,7 @@ export class Box extends DurableObject {
     const path = url.pathname;
     const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep|\/revert)?$/.exec(path);
 
+    if (path === '/api/sources' || path === '/api/sources/separate') return this.sources(request, path);
     if (path === '/api/export' && request.method === 'GET') return this.exportAll();
     if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
     if (path === '/api/recipes/link' && request.method === 'POST') return this.addLink(request);
@@ -100,11 +137,12 @@ export class Box extends DurableObject {
     if (m && !m[1] && request.method === 'GET') {
       const rows = this.all();
       const byId = new Map(rows.map((r) => [r.id, r]));
-      return json(rows.map((r) => summary(r, byId)));
+      const names = this.sourceNames();
+      return json(rows.map((r) => ({ ...summary(r, byId), sourceAs: resolve(names, r) || undefined })));
     }
     if (m && !m[1] && request.method === 'POST') return this.upload(request);
     if (m?.[1] && !m[2] && request.method === 'GET') {
-      const r = this.get(m[1]);
+      const r = this.one(m[1]);
       return r ? json(r) : json({ error: 'not found' }, 404);
     }
     if (m?.[1] && m[2] === '/retry' && request.method === 'POST') {
@@ -124,7 +162,7 @@ export class Box extends DurableObject {
       const r = this.get(m[1]);
       if (!r) return json({ error: 'not found' }, 404);
       this.patch(m[1], revertEdits(r));
-      return json(this.get(m[1]));
+      return json(this.one(m[1]));
     }
     if (m?.[1] && m[2] === '/keep' && request.method === 'POST') {
       if (!this.get(m[1])) return json({ error: 'not found' }, 404);
@@ -152,7 +190,7 @@ export class Box extends DurableObject {
       }
       if ('incomplete' in body) Object.assign(edit, body.incomplete ? { incomplete: true, incompleteDismissed: false } : { incomplete: false, incompleteDismissed: true });
       this.patch(m[1], edit);
-      return json(this.get(m[1]));
+      return json(this.one(m[1]));
     }
     if (m?.[1] && !m[2] && request.method === 'DELETE') {
       this.sql.exec('DELETE FROM recipes WHERE id = ?', m[1]);
@@ -174,7 +212,7 @@ export class Box extends DurableObject {
   exportAll() {
     const recipes = this.all().filter((r) => r.status === 'ready').map(({ status, error, ...r }) => r);
     const day = new Date().toISOString().slice(0, 10);
-    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes }), {
+    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes, sourceNames: this.sourceNames() }), {
       headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="recipe-box-backup-${day}.json"` },
     });
   }
@@ -194,6 +232,12 @@ export class Box extends DurableObject {
       this.sql.exec('INSERT INTO recipes (id, created_at, status, error, hash, data) VALUES (?, ?, ?, ?, ?, ?)', id, createdAt, 'ready', null, null, JSON.stringify({ dupChecked: true, ...data, v: SCHEMA, restored: true }));
       added++;
     }
+    // Renamed sources come back too; names chosen since the backup are left as they are.
+    const names = this.sourceNames();
+    for (const [k, v] of Object.entries(body?.sourceNames || {})) {
+      if (!names[k] && typeof v?.to?.key === 'string' && typeof v.to.label === 'string' && ['web', 'instagram'].includes(v.to.kind)) names[k] = v;
+    }
+    this.saveSourceNames(names);
     return json({ added, skipped, ignored: list.length - usable.length });
   }
 
