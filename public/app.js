@@ -4,6 +4,7 @@ import { sourceInfo, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
+import { lookalikes, pairKey } from '/lookalike.js';
 
 const app = document.getElementById('app');
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -308,6 +309,7 @@ async function showHome() {
     ${ui.source && editMode() && ![IG_ALL, NONE, 'ig:'].includes(ui.source) ? '<div><button class="favbtn" id="rename">Rename or merge</button></div><div id="merged" hidden></div>' : ''}
     <input id="file" type="file" accept="image/*" multiple hidden>
     ${inCatView ? '' : '<a class="tonight" href="#/tonight"><div><b>Tonight?</b><span>Dinner ideas for right now</span></div><i>›</i></a>'}
+    ${!inCatView && editMode() ? '<a class="setting" id="attn" href="#/attention" hidden></a>' : ''}
     <div class="searchrow">
       <div class="searchbox"><input id="q" type="search" enterkeyhint="search" placeholder="${inCatView && (ui.tag || ui.source || ui.cat !== 'Everything') ? 'Search in ' + esc(title) : 'Search recipes or ingredients'}" aria-label="Search recipes and ingredients" value="${esc(ui.q)}"><button class="qclear" id="qclear" aria-label="Clear search" hidden>✕</button></div>
       <button class="filterbtn" id="filt" aria-label="Filter"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="badge" id="badge" hidden></span></button>
@@ -389,6 +391,11 @@ async function showHome() {
     const tiles = $('tiles');
     tiles.hidden = !tilesView || all.length === 0;
     if ($('tagslink')) $('tagslink').hidden = !tilesView || all.length === 0;
+    if ($('attn')) {
+      const n = attentionCount();
+      $('attn').hidden = !tilesView || !n;
+      $('attn').innerHTML = `<span><b>Needs attention</b><small>${n} ${n === 1 ? 'thing' : 'things'} to check</small></span><i class="go" aria-hidden="true">›</i>`;
+    }
     if (!tiles.hidden) {
       const tile = (name, label, icon, n, wide) => `<a class="tile ${wide ? 'wide' : ''}" href="#/in/${encodeURIComponent(name)}"><span class="ti">${tileIcon(icon)}</span><span class="tn">${esc(label)}</span><span class="tc">${n}</span></a>`;
       const counted = GROUPS.map((g) => ({ ...g, n: all.filter((r) => inGroup(r, g.name)).length })).filter((g) => g.n >= 3); // tiny groups stay out of the way
@@ -447,18 +454,19 @@ async function showHome() {
     else if (JSON.stringify(recipes) !== was) draw();
   }
   poll();
+  if ($('attn')) fetchIgnored().then((changed) => { if (changed && me === view) draw(); });
   return reached;
 }
 
-function statusCard(r) {
+function statusCard(r, redraw = showHome) {
   const thumb = `<img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy">`;
   if (r.status === 'pending') {
     return el(`<div class="card">${thumb}<div class="body"><h3><span class="spin"></span>Reading…</h3><p class="meta">This takes a few seconds.</p></div></div>`);
   }
   const c = el(`<div class="card failed">${thumb}<div class="body"><h3>Couldn’t add this one</h3><p class="meta">${esc(r.error)}</p>${r.detail ? `<p class="meta detail">${esc(r.detail)}</p>` : ''}
     <div class="actions"><button data-a="retry">Try again</button><button class="quiet" data-a="del">Delete</button></div></div></div>`);
-  c.querySelector('[data-a=retry]').onclick = async () => { await send(`/api/recipes/${r.id}/retry`, 'POST'); wantScroll = window.scrollY; showHome(); };
-  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); recipes = recipes.filter((x) => x.id !== r.id); save('list', recipes); wantScroll = window.scrollY; showHome(); };
+  c.querySelector('[data-a=retry]').onclick = async () => { await send(`/api/recipes/${r.id}/retry`, 'POST'); wantScroll = window.scrollY; redraw(); };
+  c.querySelector('[data-a=del]').onclick = async () => { await send(`/api/recipes/${r.id}`, 'DELETE'); recipes = recipes.filter((x) => x.id !== r.id); save('list', recipes); wantScroll = window.scrollY; redraw(); };
   return c;
 }
 
@@ -625,6 +633,92 @@ function openRename(source, others, moved) {
   sc.querySelector('#rx').focus();
 }
 
+// ---------- needs attention (edit mode) ----------
+// What she has said is fine as it is (kept on the server, with a copy here for drawing straight away).
+const ignoredSet = () => new Set(load('ignored') || []);
+async function fetchIgnored() {
+  const before = JSON.stringify(load('ignored') || []);
+  const list = await api('/api/ignored').catch(() => null);
+  if (!Array.isArray(list)) return false;
+  save('ignored', list);
+  return JSON.stringify(list) !== before;
+}
+async function ignore(key) {
+  await send('/api/ignored', 'POST', { key });
+  save('ignored', [...ignoredSet(), key]);
+}
+
+function attention() {
+  const ignored = ignoredSet();
+  const list = ready();
+  return {
+    failed: recipes.filter((r) => r.status === 'failed'),
+    dups: list.filter((r) => r.dup),
+    incomplete: list.filter((r) => r.incomplete),
+    noSource: list.filter((r) => ['none', 'ig:'].includes(srcOf(r).key) && !ignored.has(`source:${r.id}`)),
+    pairs: lookalikes(sourceList().filter((e) => e.kind !== 'none' && e.key !== 'ig:'), ignored),
+  };
+}
+const attentionCount = () => Object.values(attention()).reduce((n, x) => n + x.length, 0);
+
+async function showAttention() {
+  stopPolling(); releaseWake();
+  const me = ++view;
+  if (!editMode()) { history.replaceState(history.state, '', '#'); return route(); }
+  if (load('list') === null) await fetchList();
+  if (me !== view) return;
+
+  const draw = () => {
+    if (me !== view) return;
+    const y = window.scrollY;
+    const a = attention();
+    app.innerHTML = `${nav()}<h1>Needs attention</h1>${attentionCount() ? '' : '<div class="empty"><p><b>All tidy ✓</b></p><p>Nothing needs a look right now.</p></div>'}`;
+    const section = (title, items, build) => {
+      if (!items.length) return;
+      app.append(el(`<h2>${title} <small class="meta">${items.length}</small></h2>`));
+      for (const x of items) app.append(build(x));
+    };
+    // One recipe, with up to two things to do about it.
+    const item = (r, ...actions) => {
+      const c = el(`<div class="todo"><a href="#/${r.id}"><img src="/img/${r.id}-thumb.jpg" alt="" loading="lazy"><b>${esc(r.title)}</b></a><div>${actions.map(([label]) => `<button class="link">${label}</button>`).join('')}</div></div>`);
+      c.querySelectorAll('button').forEach((b, i) => (b.onclick = actions[i][1]));
+      return c;
+    };
+    section('Couldn’t be read', a.failed, (r) => statusCard(r, showAttention));
+    section('Possible duplicates', a.dups, (r) => item(r, ['Compare', () => askDuplicate(r, draw)]));
+    section('Possibly incomplete', a.incomplete, (r) => item(r, ['It’s fine', async () => {
+      await send(`/api/recipes/${r.id}`, 'PATCH', { incomplete: false });
+      r.incomplete = false; save('list', recipes); drop(`r:${r.id}`); draw();
+    }]));
+    section('No source', a.noSource, (r) => item(r, ['Add source', async () => {
+      const source = await askTitle('', 'Add source', 'An @account or a website name.');
+      if (!source) return;
+      const res = await send(`/api/recipes/${r.id}`, 'PATCH', { source });
+      if (res.error) return toast(res.error);
+      drop(`r:${r.id}`);
+      await fetchList(); draw();
+    }], ['Leave blank', async () => { await ignore(`source:${r.id}`); draw(); }]));
+    section('Sources that look alike', a.pairs, ([keep, other]) => {
+      const link = (e) => `<a class="link" href="#/source/${encodeURIComponent(e.key)}">${esc(e.label)}</a> <small class="meta">${e.n}</small>`;
+      const c = el(`<div class="todo"><p>${link(keep)} and ${link(other)}</p><div><button class="link" data-a="merge">Merge into ${esc(keep.label)}</button><button class="link" data-a="no">Not the same</button></div></div>`);
+      c.querySelector('[data-a=merge]').onclick = async () => {
+        if (!confirm(`Merge “${other.label}” into “${keep.label}”?`)) return;
+        const res = await send('/api/sources', 'POST', { from: other.key, into: keep.key });
+        if (res.error) return toast(res.error);
+        await fetchList(); draw();
+      };
+      c.querySelector('[data-a=no]').onclick = async () => { await ignore(pairKey(keep, other)); draw(); };
+      return c;
+    });
+    window.scrollTo(0, y);
+  };
+  draw();
+  window.scrollTo(0, takeScroll());
+  const was = JSON.stringify(recipes);
+  const [, changed] = await Promise.all([fetchList(), fetchIgnored()]);
+  if (changed || JSON.stringify(recipes) !== was) draw();
+}
+
 // ---------- settings ----------
 function showSettings() {
   stopPolling(); releaseWake();
@@ -633,6 +727,7 @@ function showSettings() {
   app.innerHTML = `${nav()}
     <h1>Settings</h1>
     <button class="setting" id="editmode" role="switch" aria-checked="${on}"><span><b>Edit mode</b><small>Fix a recipe’s ingredients, method, source and tags. This phone only.</small></span><i class="switch" aria-hidden="true"></i></button>
+    ${on ? '<a class="setting" href="#/attention"><span><b>Needs attention</b><small>Recipes and sources worth a second look.</small></span><i class="go" aria-hidden="true">›</i></a>' : ''}
     <a class="setting" href="/backup.html"><span><b>Backup and restore</b><small>Save a copy of every recipe, or bring one back.</small></span><i class="go" aria-hidden="true">›</i></a>`;
   app.querySelector('#editmode').onclick = () => { on ? drop('editMode') : save('editMode', true); showSettings(); app.querySelector('#editmode').focus(); };
   window.scrollTo(0, takeScroll());
@@ -948,12 +1043,12 @@ async function copyText(text) {
 }
 
 // Rename dialog. Sits near the top so the keyboard never covers it. Resolves the new title, or null if cancelled.
-function askTitle(current) {
+function askTitle(current, heading = 'Edit title', hint = 'Fix a typo, or rename it to something you will remember.') {
   return new Promise((resolve) => {
     const d = el(`<div class="scrim top"><form class="ask" role="dialog" aria-modal="true" aria-labelledby="tq">
-      <h2 id="tq">Edit title</h2>
-      <input id="ttl" type="text" value="${esc(current)}" maxlength="200" autocomplete="off" aria-label="Title">
-      <p class="meta">Fix a typo, or rename it to something you will remember.</p>
+      <h2 id="tq">${esc(heading)}</h2>
+      <input id="ttl" type="text" value="${esc(current)}" maxlength="200" autocomplete="off" aria-label="${esc(heading)}">
+      <p class="meta">${esc(hint)}</p>
       <div class="two"><button type="button" class="btn quiet" data-a="no">Cancel</button><button class="btn solid" data-a="yes">Save</button></div></form></div>`);
     const done = (v) => { d.remove(); resolve(v); };
     d.querySelector('form').onsubmit = (e) => { e.preventDefault(); done(d.querySelector('#ttl').value.trim() || null); };
@@ -1022,6 +1117,7 @@ function route() {
   else if (h === '#/tags') showTags();
   else if (h === '#/sources') showSources();
   else if (h === '#/settings') showSettings();
+  else if (h === '#/attention') showAttention();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }
