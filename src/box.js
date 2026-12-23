@@ -146,6 +146,7 @@ export class Box extends DurableObject {
         // Only the fields a person may change; everything else the reader owns.
         Object.assign(edit, { course: t.course, diet: t.diet, occasions: t.occasions, tagsEdited: true });
       }
+      if ('incomplete' in body) Object.assign(edit, body.incomplete ? { incomplete: true, incompleteDismissed: false } : { incomplete: false, incompleteDismissed: true });
       this.patch(m[1], edit);
       return json(this.get(m[1]));
     }
@@ -337,7 +338,7 @@ export class Box extends DurableObject {
       steps: r.steps || [],
       notes: r.notes || '',
       source: r.source || '',
-      incomplete: !!r.incomplete,
+      incomplete: this.get(id)?.incompleteDismissed ? false : !!r.incomplete, // once she has dismissed the warning, a re-read keeps it dismissed
       v: SCHEMA,
       ...extra,
       ...this.tagsFor(id, r),
