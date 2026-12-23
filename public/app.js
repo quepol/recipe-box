@@ -312,7 +312,7 @@ async function showHome() {
     <div class="fresh" id="fresh" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
-    ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><a class="link" href="#/tags">Browse by tag ›</a><a class="link" href="#/sources">Browse by source ›</a></div>'}
+    ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><span>Browse by:</span><a class="link" href="#/tags">Tags</a><span class="sep" aria-hidden="true">|</span><a class="link" href="#/sources">Sources</a></div>'}
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
