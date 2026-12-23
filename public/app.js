@@ -1,5 +1,6 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
+import { sourceInfo, IG_ALL, NONE } from '/sources.js';
 import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 
@@ -96,16 +97,14 @@ const timeLabel = (k) => TIMES.find((t) => t[0] === k)[1];
 // cat: null = the home tiles; otherwise Favourites, Everything, or a meal type
 const inCat = (r) => ui.cat === null || ui.cat === 'Everything' || (ui.cat === 'Favourites' ? !!r.favAt : ui.cat === 'Recent' ? recentIds().includes(r.id) : isGroup(ui.cat) ? inGroup(r, ui.cat) : r.course === ui.cat);
 // A tapped tag on a recipe: exactly that tag, not a text match (so "Dinner" skips titles that merely say dinner).
-// Where a recipe came from: the name the reader noted, or else the site's address. Names that differ only in case,
-// spacing or punctuation are one source; the most common spelling is shown.
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return ''; } };
-const sourceOf = (r) => (r.source || '').trim() || hostOf(r.url);
-const sourceKey = (s) => String(s ?? '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/^www\./, '').replace(/['’]/g, '').replace(/[^\p{L}\p{N}@]+/gu, ' ').trim();
+// Where a recipe came from (see sources.js): an Instagram account, a website or publication, or nothing noted.
+const srcOf = (r) => (r._src ||= sourceInfo(r.source, r.url));
+const inSource = (r, key) => (key === IG_ALL ? srcOf(r).kind === 'instagram' : srcOf(r).key === key);
 const LISTED = new Set([...COURSES, ...DIETS, ...OCCASIONS, 'Quick', 'Involved'].map((x) => x.toLowerCase()));
 const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase())
   || (!LISTED.has(t.toLowerCase()) && mainMatches(r.main, t)); // a main-ingredient tag also matches its plural and "chicken thighs"-style variants
 const catPool = () => {
-  const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag)).filter((r) => !ui.source || sourceKey(sourceOf(r)) === sourceKey(ui.source));
+  const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag)).filter((r) => !ui.source || inSource(r, ui.source));
   if (ui.cat !== 'Recent') return list;
   const order = recentIds();
   return list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -297,7 +296,7 @@ async function showHome() {
     if (!ok) { app.innerHTML = '<h1>Recipe Box</h1><p>Couldn’t reach the server. Close the app and try again.</p>'; return false; }
   }
   const inCatView = ui.cat !== null;
-  const title = ui.source ? ui.source : ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
+  const title = ui.source ? sourceTitle(ui.source) : ui.tag ? ui.tag : ui.cat === null ? 'Recipe Box' : ui.cat === 'Everything' ? 'All recipes' : ui.cat;
   app.innerHTML = `
     ${inCatView ? NAV : ''}
     <div class="top"><h1>${esc(title)}</h1>${inCatView ? '' : '<button class="add" id="add">+ Add</button>'}</div>
@@ -517,36 +516,39 @@ async function showTags() {
 }
 
 // ---------- where recipes came from ----------
+// One entry per source: [label, recipes, key]. Several spellings of a source are already one key (sources.js).
 function sourceList() {
-  const list = ready();
-  const srcs = new Map(); // key -> { forms: Map(label -> n), n }
-  for (const r of list) {
-    const label = sourceOf(r);
-    const key = sourceKey(label);
-    if (!key) continue;
-    const m = srcs.get(key) || srcs.set(key, { forms: new Map(), n: 0 }).get(key);
-    m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
+  const by = new Map();
+  for (const r of ready()) {
+    const i = srcOf(r);
+    const e = by.get(i.key) || by.set(i.key, { kind: i.kind, key: i.key, n: 0, labels: new Map() }).get(i.key);
+    e.n++; e.labels.set(i.label, (e.labels.get(i.label) || 0) + 1);
   }
-  const source = [...srcs.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return { source, none: list.filter((r) => !sourceKey(sourceOf(r))).length };
+  return [...by.values()].map((e) => ({ kind: e.kind, key: e.key, n: e.n, label: [...e.labels].sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
+const sourceTitle = (key) => (key === IG_ALL ? 'Instagram' : sourceList().find((e) => e.key === key)?.label || 'Source');
 
 async function showSources() {
   stopPolling(); releaseWake();
   const me = ++view;
   if (load('list') === null) await fetchList();
   if (me !== view) return;
-  const { source, none } = sourceList();
-  const shown = source.filter((x) => x[1] >= 3), rare = source.filter((x) => x[1] < 3);
-  const row = ([n, c]) => `<a class="tr" href="#/source/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
+  const all = sourceList();
+  const none = all.find((e) => e.kind === 'none');
+  const igTotal = all.filter((e) => e.kind === 'instagram').reduce((n, e) => n + e.n, 0);
+  const web = all.filter((e) => e.kind === 'web'), ig = all.filter((e) => e.kind === 'instagram');
+  const row = (e) => `<a class="tr" href="#/source/${encodeURIComponent(e.key)}"><span>${esc(e.label)}</span><small>${e.n}</small></a>`;
+  const group = (title, items, fold, head = '', cls = '') => (items.length || head) ? `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
+      <div class="trows ${cls}">${head}${items.filter((e) => e.n >= 2).map(row).join('')}</div>
+      ${items.some((e) => e.n < 2) ? `<details><summary>${fold} (${items.filter((e) => e.n < 2).length})</summary><div class="trows ${cls}">${items.filter((e) => e.n < 2).map(row).join('')}</div></details>` : ''}</div>` : '';
+  const allIg = igTotal ? row({ key: IG_ALL, label: 'All of Instagram', n: igTotal }) : '';
   app.innerHTML = `${NAV}
     <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes.</p></div>
-    <div class="tgroup">
-      ${shown.length ? `<div class="trows">${shown.map(row).join('')}</div>` : ''}
-      ${rare.length ? `<details ${shown.length ? '' : 'open'}><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row).join('')}</div></details>` : ''}
-      ${none ? `<p class="meta">${none} ${none === 1 ? 'recipe has' : 'recipes have'} no source noted.</p>` : ''}
-      ${!source.length && !none ? '<p class="meta">Nothing to browse yet.</p>' : ''}
-    </div>`;
+    ${group('Websites & publications', web, 'Used once')}
+    ${group('Instagram', ig, 'Accounts with one recipe', allIg, 'one')}
+    ${none ? `<div class="tgroup"><h2 class="tsec">Not noted</h2><div class="trows">${row(none)}</div></div>` : ''}
+    ${all.length ? '' : '<p class="meta">Nothing to browse yet.</p>'}`;
   window.scrollTo(0, takeScroll());
 }
 
