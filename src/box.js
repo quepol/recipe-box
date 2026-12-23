@@ -6,6 +6,7 @@ import { findDuplicate, signature } from './dupes.js';
 import { cleanTags, tidyTitle } from '../public/tags.js';
 import { cleanEdits, recordEdit, keepEdits, revertEdits } from './edits.js';
 import { natural, resolve, renameSource, separateSource } from './sourcenames.js';
+import { NAME, fileName, listBackups, readBackup, writeBackup } from './backups.js';
 
 const SCHEMA = 2; // bump when the reader learns something new; older recipes are re-read once
 
@@ -13,6 +14,7 @@ const MAX_PAGES = 10; // screenshots that can make up one recipe
 const CHUNK = 1_000_000; // SQLite rows are limited to 2 MB; keep images in 1 MB pieces.
 // Errors also carry `message`, so the Shortcut can show one key for both errors and "already have it".
 const json = (data, status = 200) => Response.json(data?.error && !data.message ? { ...data, message: data.error } : data, { status });
+const download = (body, name) => new Response(body, { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${name}"` } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 // One instance holds the whole recipe box. Single household, so one is plenty,
@@ -146,6 +148,8 @@ export class Box extends DurableObject {
       const { key, on } = await request.json().catch(() => ({}));
       return this.ignore(key, on !== false) ? json({ ok: true }) : json({ error: 'bad request' }, 400);
     }
+    const saved = /^\/api\/backups(?:\/([\w.-]+?)(\/restore)?)?$/.exec(path);
+    if (saved) return this.backups(request, saved[1], !!saved[2]);
     if (path === '/api/export' && request.method === 'GET') return this.exportAll();
     if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
     if (path === '/api/recipes/link' && request.method === 'POST') return this.addLink(request);
@@ -225,17 +229,43 @@ export class Box extends DurableObject {
   }
 
   // Text-only backup of every finished recipe (no screenshots). Restoring it never overwrites a recipe that is already there.
-  exportAll() {
+  exportData() {
     const recipes = this.all().filter((r) => r.status === 'ready').map(({ status, error, ...r }) => r);
-    const day = new Date().toISOString().slice(0, 10);
-    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes, sourceNames: this.sourceNames(), ignored: this.ignored() }), {
-      headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="recipe-box-backup-${day}.json"` },
-    });
+    return { app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes, sourceNames: this.sourceNames(), ignored: this.ignored() };
+  }
+
+  exportAll() {
+    return download(JSON.stringify(this.exportData()), fileName());
   }
 
   async importAll(request) {
     let body;
     try { body = await request.json(); } catch { return json({ error: 'That is not a backup file.' }, 400); }
+    return this.restore(body);
+  }
+
+  // Run weekly by the schedule in wrangler.jsonc, and by "Back up now".
+  async backup() {
+    return writeBackup(this.env.BACKUPS, this.exportData());
+  }
+
+  async backups(request, name, restore) {
+    const bucket = this.env.BACKUPS;
+    if (!bucket) return json({ error: 'Automatic backups are not set up.' }, 503);
+    if (!name && request.method === 'GET') return json(await listBackups(bucket));
+    if (!name && request.method === 'POST') {
+      const made = await this.backup();
+      return made ? json({ name: made }) : json({ error: 'There are no recipes to back up yet.' }, 400);
+    }
+    const file = name && NAME.test(name) ? await readBackup(bucket, name) : null;
+    if (!file) return json({ error: 'That backup is not there.' }, 404);
+    if (restore && request.method === 'POST') return this.restore(await file.json());
+    if (!restore && request.method === 'GET') return download(file.body, name);
+    return json({ error: 'not found' }, 404);
+  }
+
+  // Adds back what is missing. Nothing already in the box is overwritten.
+  restore(body) {
     const list = Array.isArray(body) ? body : body?.recipes;
     if (!Array.isArray(list) || list.length > 20000) return json({ error: 'That is not a backup file.' }, 400);
     const usable = list.filter((r) => r && /^[0-9a-f]{6,32}$/.test(r.id) && typeof r.title === 'string' && r.title.trim() && Array.isArray(r.ingredients) && Number.isFinite(r.createdAt));
