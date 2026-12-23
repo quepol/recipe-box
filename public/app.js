@@ -313,7 +313,7 @@ async function showHome() {
     <div class="fresh" id="fresh" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div id="list" style="display:flex;flex-direction:column;gap:.7rem"></div>
-    ${inCatView ? '' : '<a class="link tagslink" id="tagslink" href="#/tags" hidden>Browse by tag ›</a>'}
+    ${inCatView ? '' : '<div class="browse" id="tagslink" hidden><a class="link" href="#/tags">Browse by tag ›</a><a class="link" href="#/sources">Browse by source ›</a></div>'}
     ${inCatView ? '' : '<footer class="foot"><p>Made for ABGH with love ❤️</p><div class="links"><button id="refresh">Refresh</button><span aria-hidden="true">·</span><a href="/backup.html">Backup</a></div></footer>'}`;
 
   const $ = (id) => app.querySelector('#' + id);
@@ -492,22 +492,12 @@ function tagGroups() {
   const main = [...mains.values()].map((m) => [...m.forms].sort((a, b) => b[1] - a[1])[0][0])
     .map((label) => [label, count((r) => hasTag(r, label))])
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const srcs = new Map(); // key -> { forms: Map(label -> n), n }
-  for (const r of list) {
-    const label = sourceOf(r);
-    const key = sourceKey(label);
-    if (!key) continue;
-    const m = srcs.get(key) || srcs.set(key, { forms: new Map(), n: 0 }).get(key);
-    m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
-  }
-  const source = [...srcs.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return [
     ['Meal', named(COURSES, (r, n) => r.course === n)],
     ['Dietary', named(DIETS, (r, n) => r.diet.includes(n))],
     ['Season', named(OCCASIONS, (r, n) => r.occasions.includes(n))],
     ['Time', named(['Quick', 'Involved'], (r, n) => effortOf(r.totalMinutes) === n)],
     ['Main ingredient', main.filter((x) => x[1] >= 3), main.filter((x) => x[1] < 3)],
-    ['Source', source.filter((x) => x[1] >= 3), source.filter((x) => x[1] < 3), list.filter((r) => !sourceKey(sourceOf(r))).length],
   ].filter((g) => g[1].length || g[2]?.length);
 }
 
@@ -520,10 +510,43 @@ async function showTags() {
   const groups = tagGroups();
   app.innerHTML = `${NAV}
     <div><h1>Tags</h1><p class="meta" style="font-size:.95rem">Tap one to see its recipes.</p></div>
-    ${groups.map(([title, shown, rare, none]) => { const kind = title === 'Source' ? 'source' : 'tag'; return `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
-      <div class="trows">${shown.map(row(kind)).join('')}</div>
-      ${rare?.length ? `<details><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row(kind)).join('')}</div></details>` : ''}
-      ${none ? `<p class="meta">${none} ${none === 1 ? 'recipe has' : 'recipes have'} no source noted.</p>` : ''}</div>`; }).join('') || '<p class="meta">Nothing to browse yet. Tags show up as recipes are added.</p>'}`;
+    ${groups.map(([title, shown, rare]) => `<div class="tgroup"><h2 class="tsec">${esc(title)}</h2>
+      <div class="trows">${shown.map(row('tag')).join('')}</div>
+      ${rare?.length ? `<details><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row('tag')).join('')}</div></details>` : ''}</div>`).join('') || '<p class="meta">Nothing to browse yet. Tags show up as recipes are added.</p>'}`;
+  window.scrollTo(0, takeScroll());
+}
+
+// ---------- where recipes came from ----------
+function sourceList() {
+  const list = ready();
+  const srcs = new Map(); // key -> { forms: Map(label -> n), n }
+  for (const r of list) {
+    const label = sourceOf(r);
+    const key = sourceKey(label);
+    if (!key) continue;
+    const m = srcs.get(key) || srcs.set(key, { forms: new Map(), n: 0 }).get(key);
+    m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
+  }
+  const source = [...srcs.values()].map((m) => [[...m.forms].sort((a, b) => b[1] - a[1])[0][0], m.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { source, none: list.filter((r) => !sourceKey(sourceOf(r))).length };
+}
+
+async function showSources() {
+  stopPolling(); releaseWake();
+  const me = ++view;
+  if (load('list') === null) await fetchList();
+  if (me !== view) return;
+  const { source, none } = sourceList();
+  const shown = source.filter((x) => x[1] >= 3), rare = source.filter((x) => x[1] < 3);
+  const row = ([n, c]) => `<a class="tr" href="#/source/${encodeURIComponent(n)}"><span>${esc(n)}</span><small>${c}</small></a>`;
+  app.innerHTML = `${NAV}
+    <div><h1>Sources</h1><p class="meta" style="font-size:.95rem">Where your recipes came from. Tap one to see its recipes.</p></div>
+    <div class="tgroup">
+      ${shown.length ? `<div class="trows">${shown.map(row).join('')}</div>` : ''}
+      ${rare.length ? `<details ${shown.length ? '' : 'open'}><summary>Used once or twice (${rare.length})</summary><div class="trows">${rare.map(row).join('')}</div></details>` : ''}
+      ${none ? `<p class="meta">${none} ${none === 1 ? 'recipe has' : 'recipes have'} no source noted.</p>` : ''}
+      ${!source.length && !none ? '<p class="meta">Nothing to browse yet.</p>' : ''}
+    </div>`;
   window.scrollTo(0, takeScroll());
 }
 
@@ -895,6 +918,7 @@ function route() {
   else if (source) { setCat('Everything', null, decodeURIComponent(source[1])); showHome(); }
   else if (h === '#/tonight') showTonight();
   else if (h === '#/tags') showTags();
+  else if (h === '#/sources') showSources();
   else if (isRecipeHash(h)) showRecipe(h.slice(2));
   else { setCat(null); showHome(); }
 }
