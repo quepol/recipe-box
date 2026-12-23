@@ -25,7 +25,8 @@ export class Box extends DurableObject {
       CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, created_at INTEGER, status TEXT, error TEXT, hash TEXT, data TEXT DEFAULT '{}');
       CREATE TABLE IF NOT EXISTS images (id TEXT, kind TEXT, part INTEGER, bytes BLOB, PRIMARY KEY (id, kind, part));
       CREATE INDEX IF NOT EXISTS recipes_hash ON recipes(hash);
-      CREATE TABLE IF NOT EXISTS source_names (from_key TEXT PRIMARY KEY, data TEXT);`);
+      CREATE TABLE IF NOT EXISTS source_names (from_key TEXT PRIMARY KEY, data TEXT);
+      CREATE TABLE IF NOT EXISTS ignored (key TEXT PRIMARY KEY);`);
     // Recipes read before tags existed get read once more, automatically.
     let stale = false;
     for (const r of this.all()) {
@@ -77,6 +78,16 @@ export class Box extends DurableObject {
     this.sql.exec('DELETE FROM source_names');
     for (const [k, v] of Object.entries(map)) this.sql.exec('INSERT INTO source_names VALUES (?, ?)', k, JSON.stringify(v));
   }
+  // Things on the Needs attention list that she has said are fine as they are.
+  ignored() {
+    return this.sql.exec('SELECT key FROM ignored').toArray().map((r) => r.key);
+  }
+  ignore(key, on = true) {
+    if (typeof key !== 'string' || key.length > 300 || !/^(source:[0-9a-f]+|pair:[^|]+\|[^|]+)$/.test(key)) return false;
+    this.sql.exec(on ? 'INSERT OR IGNORE INTO ignored VALUES (?)' : 'DELETE FROM ignored WHERE key = ?', key);
+    return true;
+  }
+
   // A whole recipe as the app sees it, with the source's chosen name if it has one.
   one(id) {
     const r = this.get(id);
@@ -130,6 +141,11 @@ export class Box extends DurableObject {
     const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep|\/revert)?$/.exec(path);
 
     if (path === '/api/sources' || path === '/api/sources/separate') return this.sources(request, path);
+    if (path === '/api/ignored' && request.method === 'GET') return json(this.ignored());
+    if (path === '/api/ignored' && request.method === 'POST') {
+      const { key, on } = await request.json().catch(() => ({}));
+      return this.ignore(key, on !== false) ? json({ ok: true }) : json({ error: 'bad request' }, 400);
+    }
     if (path === '/api/export' && request.method === 'GET') return this.exportAll();
     if (path === '/api/import' && request.method === 'POST') return this.importAll(request);
     if (path === '/api/recipes/link' && request.method === 'POST') return this.addLink(request);
@@ -212,7 +228,7 @@ export class Box extends DurableObject {
   exportAll() {
     const recipes = this.all().filter((r) => r.status === 'ready').map(({ status, error, ...r }) => r);
     const day = new Date().toISOString().slice(0, 10);
-    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes, sourceNames: this.sourceNames() }), {
+    return new Response(JSON.stringify({ app: 'recipe-box', version: 1, exportedAt: Date.now(), recipes, sourceNames: this.sourceNames(), ignored: this.ignored() }), {
       headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="recipe-box-backup-${day}.json"` },
     });
   }
@@ -238,6 +254,7 @@ export class Box extends DurableObject {
       if (!names[k] && typeof v?.to?.key === 'string' && typeof v.to.label === 'string' && ['web', 'instagram'].includes(v.to.kind)) names[k] = v;
     }
     this.saveSourceNames(names);
+    if (Array.isArray(body?.ignored)) for (const k of body.ignored.slice(0, 20000)) this.ignore(k);
     return json({ added, skipped, ignored: list.length - usable.length });
   }
 
@@ -455,6 +472,6 @@ const summary = (r, byId) => ({
   title: r.title, description: r.description, servings: r.servings, prepTime: r.prepTime, cookTime: r.cookTime,
   course: r.course || null, main: r.main || '', totalMinutes: r.totalMinutes || null,
   diet: r.diet || [], occasions: r.occasions || [], madeAt: r.madeAt || null, favAt: r.favAt || null,
-  pages: r.pages || 1, link: fromLink(r), url: r.url || '', source: r.source || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId),
+  pages: r.pages || 1, link: fromLink(r), url: r.url || '', source: r.source || '', resharedAt: r.resharedAt || null, dup: dupInfo(r, byId), incomplete: !!r.incomplete,
   ing: (r.ingredients || []).flatMap((g) => g.items), // for ingredient search in the app
 });

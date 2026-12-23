@@ -383,3 +383,15 @@ test('a source can be renamed, travels with a backup, and can be separated again
   await post('/api/import', backup);
   assert.equal((await get()).sourceAs.label, 'Joanna');
 });
+
+test('dismissals on Needs attention are kept and travel with a backup', async () => {
+  const post = (p, body) => f(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const key = 'pair:web:a|web:b';
+  assert.equal((await post('/api/ignored', { key })).status, 200);
+  assert.equal((await post('/api/ignored', { key: 'nonsense' })).status, 400);
+  const backup = await (await f('/api/export')).json();
+  await post('/api/ignored', { key, on: false });
+  assert.deepEqual(await (await f('/api/ignored')).json(), []);
+  await post('/api/import', backup);
+  assert.deepEqual(await (await f('/api/ignored')).json(), [key]);
+});
