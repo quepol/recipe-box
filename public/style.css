@@ -302,3 +302,10 @@ img.shot.noimg { display: none; }
 :root[data-theme=dark] [aria-checked=true] .switch { background: #4f9a6c; }
 /* screenshots are mostly white: take the glare off */
 :root[data-theme=dark] :is(img.shot, .vimgs img) { filter: brightness(.85); }
+
+/* "From …" line under the description, and the sheet it opens */
+.srcline { align-self: flex-start; display: block; padding: 0; margin: -.4rem 0 0; background: none; border: 0; font: inherit; font-size: .9rem; color: var(--muted); text-align: left; cursor: pointer; }
+.sheet a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.sheet .sl { align-self: flex-start; min-height: 2.6rem; display: flex; align-items: center; }
+.srcnote { margin: 0; padding: .7rem .9rem; background: var(--card); border: 1px solid var(--line); border-radius: .9rem; font-size: .95rem; overflow-wrap: anywhere; }
+.srcnote small { display: block; color: var(--muted); font-weight: 700; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; margin-bottom: .2rem; }
