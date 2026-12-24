@@ -1,0 +1,177 @@
+Chicken|38
+Tofu|15
+Pancakes|13
+Brownies|12
+Cookies|8
+Cottage cheese|8
+Chocolate|7
+Rice|7
+Cabbage|6
+Banana|5
+Chickpeas|5
+Oats|5
+Smoothie|5
+Chia pudding|4
+Soup|4
+Tuna|4
+Vinaigrette|4
+Beef|3
+Cake|3
+Caramel|3
+Cheesecake|3
+Coffee|3
+Cucumber|3
+Eggs|3
+Gin|3
+Greek yogurt|3
+Ice cream|3
+Muffins|3
+Pork|3
+Pumpkin|3
+Rice salad|3
+Salad|3
+Salmon|3
+Shrimp|3
+Turkey|3
+Bagels|2
+Baked oats|2
+Banana muffins|2
+Brownie bars|2
+Cabbage rolls|2
+Cabbage slaw|2
+Chicken soup|2
+Chocolate mousse|2
+Chuck roast|2
+Cocktail|2
+Cookie dough|2
+Dip|2
+Gin cocktail|2
+Mac and cheese|2
+Mayonnaise|2
+Noodles|2
+Oatmeal|2
+Overnight oats|2
+Peanut butter bars|2
+Pears|2
+Pizza|2
+Potatoes|2
+Rice cakes|2
+Salad dressing|2
+Sauce|2
+Sausage rolls|2
+Sweet potato|2
+Tiramisu|2
+Apple tart|1
+Babka|1
+Bacon|1
+Baked bowl|1
+Banana bread|1
+Bars|1
+Blended oats|1
+Blueberry crumble|1
+Blueberry oat bars|1
+Bread rolls|1
+Breakfast wrap|1
+Broccoli|1
+Burger sauce|1
+Butterfingers|1
+Cachaça|1
+Cannellini beans|1
+Caramel sauce|1
+Caramel slice|1
+Carrot cake balls|1
+Cauliflower|1
+Cereal bars|1
+Chicken noodle soup|1
+Chicken salad|1
+Chili|1
+Chilli oil|1
+Chocolate lava cakes|1
+Chocolate pots|1
+Chocolate pudding|1
+Cinnamon buns|1
+Cocktail sauce|1
+Coconut balls|1
+Coconut bars|1
+Coconut rice|1
+Coffee mousse|1
+Cold brew|1
+Cookie dough bark|1
+Corn|1
+Cornflake bars|1
+Cottage cheese cake|1
+Cottage cheese sauce|1
+Crepe|1
+Crunchwrap|1
+Dipping sauces|1
+Donuts|1
+Edamame|1
+Egg salad|1
+Egg wrap|1
+Flank steak|1
+Flatbread|1
+Focaccia|1
+French toast|1
+Fudgesicles|1
+Ginger beer|1
+Ginger syrup|1
+Granola|1
+Grapefruit mocktail|1
+Gravy|1
+Greek yogurt dessert|1
+Ground turkey|1
+Iced coffee|1
+Kale|1
+Lasagna|1
+Latte|1
+Mango pie|1
+Margarita|1
+Matzah|1
+Meatballs|1
+Meatloaf|1
+Mousse|1
+Muddy Buddies|1
+Naan|1
+Noodle soup|1
+Omelette|1
+Pasta|1
+Pastry cream|1
+Peaches|1
+Peanut butter bites|1
+Peanut butter cups|1
+Peanut cookies|1
+Pie|1
+Plant-based butter|1
+Popcorn|1
+Protein fluff|1
+Protein meals|1
+Puff pastry|1
+Pumpkin butter|1
+Quinoa bars|1
+Ramen|1
+Ranch dressing|1
+Raspberry chocolates|1
+Rice cake bars|1
+Rice paper chips|1
+Salmon salad|1
+Scotcheroo bites|1
+Shepherd's Pie|1
+Shortbread bites|1
+Slaw|1
+Smoked tofu|1
+Snack mix|1
+Spice blend|1
+Sticky toffee cake|1
+Strawberries & Cream|1
+Syrup|1
+Tamales|1
+Toffee|1
+Turkey meatballs|1
+Turkey sausage|1
+Tzatziki|1
+Vanilla cake|1
+Vegetable salad|1
+Waffles|1
+Yogurt bowl|1
+Yogurt sauce|1
+Zucchini|1

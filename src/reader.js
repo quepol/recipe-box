@@ -32,7 +32,7 @@ const TOOL = {
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
       incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
       course: { type: 'string', enum: COURSES, description: 'Where this belongs in the recipe box. Desserts and baked goods are both "Sweets". Pick exactly one.' },
-      main_ingredient: { type: 'string', description: 'The one main ingredient or dish type, one or two words, e.g. "Chicken", "Pasta", "Salmon", "Soup", "Cookies".' },
+      main_ingredient: { type: 'string', description: 'The main ingredient, one or two words, e.g. "Chicken", "Pasta", "Salmon". When the dish is a kind of thing, add the dish type after it: "Chicken soup", "Rice salad", "Banana muffins"; for a mixed drink, its main spirit plus "cocktail". Use the dish type alone ("Soup", "Cookies", "Salad") only when there is no single main ingredient. No brand names.' },
       total_minutes: { type: 'integer', description: 'Total time to get it on the table, in minutes. Use the times shown; add prep and cook if both are given. If none are shown, make a sensible estimate from the steps. Never leave it out.' },
       diet: {
         type: 'array',
