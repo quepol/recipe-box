@@ -856,6 +856,22 @@ async function showTonight() {
 }
 
 // ---------- one recipe ----------
+// The other main-ingredient tags a recipe falls under ("Gin cocktail" is also Gin and Cocktail), worked out from the tags
+// already in the box. Only ones with two or more recipes, so a tag never leads to a page of one.
+function relatedMains(r, have) {
+  if (!r.main) return [];
+  const seen = new Set(have.map((x) => x.toLowerCase()));
+  const all = ready();
+  const out = [];
+  for (const m of new Set(all.map((x) => x.main).filter(Boolean))) {
+    const k = m.toLowerCase();
+    if (seen.has(k) || LISTED.has(k) || !mainMatches(r.main, m)) continue;
+    seen.add(k);
+    if (all.filter((x) => hasTag(x, m)).length >= 2) out.push(m);
+  }
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
 async function showRecipe(id) {
   stopPolling();
   const me = ++view;
@@ -896,7 +912,8 @@ async function showRecipe(id) {
     const y = window.scrollY;
     const facts = [['Serves', r.servings], ['Prep', r.prepTime], ['Cook', r.cookTime]].filter((f) => f[1]);
     if (!r.prepTime && !r.cookTime && r.totalMinutes) facts.push(['About', fmtMins(r.totalMinutes)]);
-    const tags = [r.course, r.main, effortOf(r.totalMinutes), ...r.occasions].filter(Boolean);
+    const own = [r.course, r.main, effortOf(r.totalMinutes), ...r.occasions].filter(Boolean);
+    const tags = [...own, ...relatedMains(r, own)];
     const ingredients = r.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}
       <div class="rows">${g.items.map((i) => `<button class="row" aria-pressed="false"><span class="box"></span><span class="txt">${esc(i)}</span></button>`).join('')}</div>`).join('');
     const chip = (label, on, attr) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" ${attr}>${esc(label)}</button>`;
@@ -995,6 +1012,8 @@ async function showRecipe(id) {
   }
   render();
   window.scrollTo(0, takeScroll());
+  // Opened straight from a link: the list isn't here yet, so add the related tags once it arrives.
+  if (load('list') === null) fetchList().then(() => { if (me === view && !editing) render(); }).catch(() => {});
 
   if (!saved) return;
   const before = writes;
