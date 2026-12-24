@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { mainMatches, stemWords } from '../public/tags.js';
+import { mainMatches, stemWords, titleEnds, dishName, DISH_TYPES } from '../public/tags.js';
 
 test('plurals and case are folded', () => {
   for (const [a, b] of [['Cookie', 'Cookies'], ['Brownie', 'brownies'], ['Berry', 'Berries'], ['Tomato', 'tomatoes'], ['Egg', 'Eggs'], ['Peach', 'Peaches'], ['Noodle', 'noodles']]) {
@@ -62,4 +62,36 @@ test('empty values never match', () => {
   assert.ok(!mainMatches('', 'Chicken'));
   assert.ok(!mainMatches('Chicken', ''));
   assert.ok(!mainMatches(undefined, 'Chicken'));
+});
+
+test('a title ends with a tag only when the dish itself does', () => {
+  assert.equal(dishName('Chicken Salad with Peanut Ginger Dressing'), 'Chicken Salad');
+  assert.equal(dishName('Cocktail Sauce Recipe (Seafood Sauce)'), 'Cocktail Sauce');
+  assert.ok(titleEnds('Chopped Broccoli Salad', 'Salad'));
+  assert.ok(titleEnds('Shrimp Soba Noodle Salad', 'Salad'));
+  assert.ok(titleEnds('Smashed Cucumber Salad', 'cucumber salad'));
+  assert.ok(titleEnds('Sweet Potato Brownies with Date Caramel', 'Brownies'));
+  assert.ok(!titleEnds('Chicken Caesar Salad Pizza', 'Salad'));
+  assert.ok(titleEnds('Chicken Caesar Salad Pizza', 'Pizza'));
+  assert.ok(!titleEnds('Homemade Date Salad Dressing', 'Salad'));
+  assert.ok(!titleEnds('Ground Chicken Kofta with Yogurt Sauce and Salad', 'Salad'));
+  assert.ok(!titleEnds('Chicken & Refried Bean Soup', 'Chicken'));
+  assert.ok(titleEnds('Chicken & Refried Bean Soup', 'Soup'));
+  assert.ok(!titleEnds('Meatballs with Marinara Sauce', 'Sauce'));
+  assert.ok(!titleEnds('', 'Salad') && !titleEnds('Salad', ''));
+});
+
+test('on 319 real titles the dish types are found by name as well as by main ingredient', () => {
+  const R = fs.readFileSync(new URL('./fixtures/titles.txt', import.meta.url), 'utf8').trim().split('\n').map((l) => { const k = l.lastIndexOf('|'); return { title: l.slice(0, k), main: l.slice(k + 1) }; });
+  assert.equal(R.length, 319);
+  const has = (r, t) => mainMatches(r.main, t) || titleEnds(r.title, t);
+  const n = (t) => R.filter((r) => has(r, t)).length;
+  assert.equal(n('Salad'), 19);
+  assert.ok(n('Bowl') >= 14 && n('Sandwich') === 5 && n('Bake') === 6);
+  for (const title of ['Chicken Caesar Salad Pizza', 'Homemade Date Salad Dressing', 'Ground Chicken Kofta with Yogurt Sauce and Salad']) {
+    assert.ok(!has(R.find((r) => r.title === title), 'Salad'), title);
+  }
+  assert.ok(!has(R.find((r) => r.title === 'Chicken & Refried Bean Soup'), 'Chicken'));
+  // every type on the list is a real word the tag pages can use
+  assert.ok(DISH_TYPES.every((t) => stemWords(t).length === 1 || t === 'Tacos'));
 });
