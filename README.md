@@ -36,7 +36,9 @@ It is a private recipe box for one household: a home-screen web app on an iPhone
 ## Tags
 
 - **Tags are automatic.** Each recipe is filed under a meal (Dinner, Breakfast, Sweets, Sides & snacks, Drinks), a main ingredient, a time, and occasions (Holiday, Cold-weather, Summer). Dietary tags (Gluten-free, Lactose-free, Dairy-free, Vegetarian, Vegan, Nut-free, Egg-free) are added **only when the screenshot itself says so**, never guessed from the ingredients.
-- **Tags on a recipe are links.** Tapping one lists everything with that tag. A main ingredient also finds its variants ("Chicken" finds "Chicken thighs"; plurals and capitals are folded; `mainMatches` in `public/tags.js`).
+- **Tags on a recipe are links.** Tapping one lists everything with that tag. The recipe page lists every tag it falls under, not just its own (a gin cocktail also shows Gin and Cocktail).
+- **How a tag finds recipes** (`public/tags.js`): the reader writes the main ingredient freely, so a tag matches at either end of it ("Chicken" and "Soup" both find "Chicken soup"; plurals and capitals are folded), through a short alias list and an exceptions list, and also when the dish's name in the title ends with it (a "Cucumber Tuna Salad" is a Salad even though its main ingredient is Tuna). The dish's name is the title up to "with", "in", a comma, a dash or a bracket.
+- **Dish type** (Tags page): Salad, Bowl, Soup, Pancakes, Bars and so on. The words are `DISH_TYPES` in `public/tags.js`; a type appears once two recipes fit it, whatever the main ingredient says. Add a word to the list and it is picked up everywhere.
 - **Browse by tag** (`#/tags`) lists every tag with its count, which matches what the tag's own page shows.
 - In edit mode any tag can be changed on the recipe page (**Tags → Change**), and a hand-fixed tag survives a re-read.
 

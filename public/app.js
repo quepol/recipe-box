@@ -1,7 +1,7 @@
 import { GROUPS, SECTIONS, inGroup, isGroup } from '/groups.js';
 import { parseQuery, score } from '/search.js';
 import { sourceInfo, noWayBack, findOriginal, plain, IG_ALL, NONE } from '/sources.js';
-import { COURSES, DIETS, OCCASIONS, fmtMins, effortOf, ingredientName, ago, mainMatches, stemWords } from '/tags.js';
+import { COURSES, DIETS, OCCASIONS, DISH_TYPES, fmtMins, effortOf, ingredientName, ago, mainMatches, titleEnds, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
 import { lookalikes, pairKey } from '/lookalike.js';
@@ -118,7 +118,7 @@ const srcOf = (r) => r.sourceAs || (r._src ||= sourceInfo(r.source, r.url)); // 
 const inSource = (r, key) => (key === IG_ALL ? srcOf(r).kind === 'instagram' : srcOf(r).key === key);
 const LISTED = new Set([...COURSES, ...DIETS, ...OCCASIONS, 'Quick', 'Involved'].map((x) => x.toLowerCase()));
 const hasTag = (r, t) => [r.course, r.main, effortOf(r.totalMinutes), ...r.diet, ...r.occasions].some((x) => x && x.toLowerCase() === t.toLowerCase())
-  || (!LISTED.has(t.toLowerCase()) && mainMatches(r.main, t)); // a main-ingredient tag also matches its plural and "chicken thighs"-style variants
+  || (!LISTED.has(t.toLowerCase()) && (mainMatches(r.main, t) || titleEnds(r.title, t))); // a main-ingredient tag also matches its plural, "chicken thighs"-style variants, and a title that ends with it ("Cucumber Tuna Salad")
 const catPool = () => {
   const list = ready().filter(inCat).filter((r) => !ui.tag || hasTag(r, ui.tag)).filter((r) => !ui.source || inSource(r, ui.source));
   if (ui.cat === 'Favourites') return list.sort((a, b) => (a.favAt ? 0 : 1) - (b.favAt ? 0 : 1)); // hearts first, then the rest she has made
@@ -526,11 +526,15 @@ function tagGroups() {
     const m = mains.get(key) || mains.set(key, { forms: new Map(), n: 0 }).get(key);
     m.n++; m.forms.set(label, (m.forms.get(label) || 0) + 1);
   }
+  const types = new Set(DISH_TYPES.map((t) => stemWords(t).join(' ')));
+  const dish = DISH_TYPES.map((n) => [n, count((r) => hasTag(r, n))]).filter((x) => x[1] >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const main = [...mains.values()].map((m) => [...m.forms].sort((a, b) => b[1] - a[1])[0][0])
+    .filter((label) => !types.has(stemWords(label).join(' '))) // "Soup", "Pancakes" etc. are listed under Dish type
     .map((label) => [label, count((r) => hasTag(r, label))])
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return [
     ['Meal', named(COURSES, (r, n) => r.course === n)],
+    ['Dish type', dish],
     ['Dietary', named(DIETS, (r, n) => r.diet.includes(n))],
     ['Season', named(OCCASIONS, (r, n) => r.occasions.includes(n))],
     ['Time', named(['Quick', 'Involved'], (r, n) => effortOf(r.totalMinutes) === n)],
@@ -856,16 +860,17 @@ async function showTonight() {
 }
 
 // ---------- one recipe ----------
-// The other main-ingredient tags a recipe falls under ("Gin cocktail" is also Gin and Cocktail), worked out from the tags
+// The other main-ingredient and dish-type tags a recipe falls under ("Gin cocktail" is also Gin and Cocktail), worked out from the tags
 // already in the box. Only ones with two or more recipes, so a tag never leads to a page of one.
 function relatedMains(r, have) {
   if (!r.main) return [];
-  const seen = new Set(have.map((x) => x.toLowerCase()));
+  const stem = (x) => stemWords(x).join(' ');
+  const seen = new Set(have.map(stem));
   const all = ready();
   const out = [];
-  for (const m of new Set(all.map((x) => x.main).filter(Boolean))) {
-    const k = m.toLowerCase();
-    if (seen.has(k) || LISTED.has(k) || !mainMatches(r.main, m)) continue;
+  for (const m of new Set([...all.map((x) => x.main).filter(Boolean), ...DISH_TYPES])) {
+    const k = stem(m);
+    if (seen.has(k) || LISTED.has(m.toLowerCase()) || !hasTag(r, m)) continue;
     seen.add(k);
     if (all.filter((x) => hasTag(x, m)).length >= 2) out.push(m);
   }

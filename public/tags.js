@@ -78,6 +78,22 @@ const ALIASES = { oatmeal: 'oats', margarita: 'cocktail', cachaça: 'cocktail', 
 // Names that only look like a tag: tag -> mains to leave out.
 const NOT_THIS = { cake: ['rice cakes', 'rice cake bars'].map(key) };
 
+// Dish types that get a tag of their own (Tags page, "Dish type"), even when no recipe has the word as its main ingredient.
+// A type shows up once two recipes fit it. Add a word here and it is picked up everywhere.
+export const DISH_TYPES = ['Salad', 'Bowl', 'Soup', 'Stew', 'Curry', 'Casserole', 'Sandwich', 'Wrap', 'Tacos', 'Burgers', 'Pizza', 'Bake', 'Meatballs', 'Meatloaf',
+  'Pancakes', 'Muffins', 'Cookies', 'Brownies', 'Bars', 'Bites', 'Cake', 'Pie', 'Pudding', 'Mousse', 'Rolls', 'Bread', 'Smoothie', 'Cocktail', 'Sauce', 'Dressing', 'Dip', 'Slaw'];
+
+// The dish a title names: what comes before "with", "in", a comma, a dash or a bracket, minus a trailing "recipe".
+// "Chicken Salad with Peanut Dressing" is a chicken salad; "Chicken Caesar Salad Pizza" is a pizza.
+// (Not split on "and"/"&": "Chicken & Bean Soup" is a soup.)
+export const dishName = (title) => String(title ?? '').replace(/\([^)]*\)?/g, ' ').split(/\s+(?:with|in|on|for|plus|without|using)\s+|[,:|]|\s[-–—]\s/i)[0]
+  .replace(/\s+recipes?\s*$/i, '').trim();
+// Does the dish's name end with the tag? ("Cucumber Tuna Salad" ends with "Salad".)
+export function titleEnds(title, tag) {
+  const h = stemWords(dishName(title)), t = stemWords(tag);
+  return t.length > 0 && t.length <= h.length && t.every((w, i) => w === h[h.length - t.length + i]);
+}
+
 export function mainMatches(main, tag) {
   const m = stemWords(main), t = stemWords(tag);
   if (!t.length || !m.length) return false;
