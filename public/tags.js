@@ -65,9 +65,27 @@ const stemWord = (w) => {
 };
 export const stemWords = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).map(stemWord);
 
-// Does a recipe's main ingredient fall under the tapped tag? Same words, or the tag's words come first
-// ("chicken" matches "chicken thighs"; "chicken thighs" does not match plain "chicken").
+// Does a recipe's main ingredient fall under the tapped tag? The reader writes these freely ("Gin", "Gin cocktail",
+// "Chicken soup", "Rice salad"), so a tag matches at either end of the name:
+//   "Chicken" finds "Chicken soup" (it starts the name), and "Soup" finds "Chicken soup" (it ends it).
+// The reverse never holds: "Chicken soup" does not find plain "Chicken".
+// Three short lists cover what that cannot; add to them as odd ones turn up (test/fixtures/mains.txt is a real list).
+const key = (s) => stemWords(s).join(' ');
+// Dish-type words match only at the END of a name: "Cocktail" finds "Gin cocktail", not "Cocktail sauce".
+const TYPE_WORDS = new Set(stemWords('cocktail salad sauce soup stew dip dressing pie mousse bars'));
+// A main that is really another one. Keys and values are plain lowercase words.
+const ALIASES = { oatmeal: 'oats', margarita: 'cocktail', cachaça: 'cocktail', cheesecake: 'cake', vinaigrette: 'dressing', mayonnaise: 'sauce', tzatziki: 'sauce', gravy: 'sauce' };
+// Names that only look like a tag: tag -> mains to leave out.
+const NOT_THIS = { cake: ['rice cakes', 'rice cake bars'].map(key) };
+
 export function mainMatches(main, tag) {
   const m = stemWords(main), t = stemWords(tag);
-  return t.length > 0 && t.length <= m.length && t.every((w, i) => w === m[i]);
+  if (!t.length || !m.length) return false;
+  const tk = t.join(' '), mk = m.join(' ');
+  if (NOT_THIS[tk]?.includes(mk)) return false;
+  if (ALIASES[mk] && key(ALIASES[mk]) === tk) return true;
+  if (t.length > m.length) return false;
+  const starts = t.every((w, i) => w === m[i]);
+  const ends = t.every((w, i) => w === m[m.length - t.length + i]);
+  return ends || (starts && !(t.length === 1 && TYPE_WORDS.has(t[0])));
 }

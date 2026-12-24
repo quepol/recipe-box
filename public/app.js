@@ -397,7 +397,7 @@ async function showHome() {
     $('active').querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { b.dataset.x === 'time' ? (ui.time = 'any') : ui.flags.delete(b.dataset.x); draw(); }));
 
     $('count').hidden = tilesView || all.length === 0;
-    $('count').innerHTML = `<span>${filtering ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !filtering ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim())}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
+    $('count').innerHTML = `<span>${filtering ? `${shown.length} of ${pool.length}` : shown.length} ${pool.length === 1 && !filtering ? 'recipe' : 'recipes'}${t.length ? ` for “${esc(ui.q.trim().replace(/^[“"”]+|[“"”]+$/g, ''))}”` : ''}</span>${filtering ? '<button id="clear">Clear all</button>' : ''}`;
     if (filtering) $('clear').onclick = () => { ui.q = ''; ui.time = 'any'; ui.flags.clear(); $('q').value = ''; draw(); };
 
     // recipes still being read, or that failed, sit on top when nothing is filtered
