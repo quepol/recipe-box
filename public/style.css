@@ -329,3 +329,9 @@ img.shot.noimg { display: none; }
 
 .notes { white-space: pre-line; } /* a recipe's notes keep their lines */
 .sub + .notes { margin-top: .25rem; }
+ol.nlist { list-style: none; margin: .5rem 0; padding: 0; }
+ol.nlist li { display: flex; gap: .8rem; padding: .4rem 0; }
+ol.nlist .num { flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--tag); color: var(--ink); font-weight: 700; font-size: .85rem; display: grid; place-items: center; }
+ol.nlist li > div { min-width: 0; padding-top: .15rem; }
+ol.nlist .notes { margin: 0; overflow-wrap: anywhere; }
+ol.nlist b + .notes { margin-top: .15rem; }
