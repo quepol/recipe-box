@@ -1108,23 +1108,46 @@ function showReread(cur, { next, kept }, accept) {
     <h3>Ingredients</h3>${x.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
     <h3>Method</h3><ol>${x.steps.map(stepItem).join('')}</ol>
     ${x.notes ? `<h3>Notes</h3><p>${esc(x.notes)}</p>` : ''}`;
-  let showNew = true;
+  let showNew = true, tallest = 0;
   const paint = () => {
     sheet.innerHTML = `<div class="sheethead"><h2 id="rrq">New reading</h2><button class="xbtn" id="rx" aria-label="Close">✕</button></div>
       <div class="chips"><button class="chip ${showNew ? 'on' : ''}" aria-pressed="${showNew}" data-v="new">New</button><button class="chip ${showNew ? '' : 'on'}" aria-pressed="${!showNew}" data-v="cur">Current</button></div>
       <p class="meta">Changes: ${esc(changed.map((k) => REREAD_NAMES[k]).join(', '))}.${esc(heldNote)}</p>
       <div class="rrbody">${body(showNew ? next : cur)}</div>
       <div class="rrbtns"><button class="btn solid" id="ruse">Use new reading</button><button class="btn quiet" id="rkeep">Keep current</button></div>`;
-    sheet.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { showNew = b.dataset.v === 'new'; paint(); }));
+    // Both versions take the height of the longer one, so flipping to the shorter one doesn't lose her place.
+    const shown = sheet.querySelector('.rrbody');
+    if (shown && shown.offsetHeight) tallest = Math.max(tallest, shown.offsetHeight);
+    if (shown && tallest) shown.style.minHeight = `${tallest}px`;
+    sheet.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { showNew = b.dataset.v === 'new'; const top = sheet.scrollTop; paint(); sheet.scrollTop = top; }));
     sheet.querySelector('#rx').onclick = close;
     sheet.querySelector('#rkeep').onclick = close;
     sheet.querySelector('#ruse').onclick = () => { close(); accept(); };
+  };
+  // Swipe left for Current, right for New (the order of the buttons). Only clearly sideways strokes count, so scrolling
+  // never flips it, and not ones from the screen's edge, which iOS uses for Back.
+  let from = null;
+  sheet.ontouchstart = (e) => {
+    const t = e.touches[0];
+    from = e.touches.length === 1 && t.clientX > 30 && t.clientX < innerWidth - 30 ? [t.clientX, t.clientY] : null;
+  };
+  sheet.ontouchcancel = () => { from = null; };
+  sheet.ontouchend = (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1];
+    from = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || showNew === dx > 0) return;
+    showNew = dx > 0;
+    const top = sheet.scrollTop;
+    paint();
+    sheet.scrollTop = top; // same place, so the two can be compared
   };
   sc.onclick = (e) => { if (e.target === sc) close(); };
   sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
   addEventListener('hashchange', close, { once: true });
   paint();
   document.body.append(sc);
+  tallest = sheet.querySelector('.rrbody').offsetHeight;
   document.body.classList.add('noscroll');
   sheet.querySelector('#ruse').focus();
 }
