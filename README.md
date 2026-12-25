@@ -30,7 +30,7 @@ It is a private recipe box for one household: a home-screen web app on an iPhone
 - **Search** looks inside ingredients, not just titles. It matches whole words ("ice" no longer finds "juice"), puts title matches first, then tags, then ingredients, and "quotes" ask for exact words together (`public/search.js`).
 - **Filter.** The filter button opens a sheet (How long, Cooking, Dietary, Season; only what she actually has appears), and the list shows what is switched on as removable chips. **Made it** appears on any list or search that includes something made.
 - **Browse by: Tags | Sources**, under the tiles. Both are lists with counts; tap one to see its recipes.
-- **Favourites.** A heart saves a recipe to **Favourites**, which also holds everything marked **I made this** (hearts first). Cards show one mark: a heart, else a ✓ for made, else an empty heart to tap.
+- **Favourites.** A heart saves a recipe to **Favourites**, which also holds everything marked **I made this** (hearts first). Cards show one mark: a ✓ if it has been made (even when it is also a favourite), else a heart, else an empty heart to tap.
 - **Recent** holds the last 10 recipes opened on that phone.
 
 ## Tags
