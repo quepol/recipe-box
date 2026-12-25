@@ -902,6 +902,7 @@ async function showRecipe(id) {
   let cleared = []; // what "I made this" wiped, so undoing it brings them back
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   let editing = false; // the tag chips are open
+  let reading = false; // a "Read again" is under way
   let formOpen = false; // the full editor is on screen: nothing may redraw over it
   // Ticking things off a recipe she has made before means she is cooking it again: note the date quietly, so Tonight? holds it back.
   let noting = false;
@@ -954,6 +955,8 @@ async function showRecipe(id) {
           <p class="sub">Dietary (only if the recipe says so)</p><div class="chips">${DIETS.map((d) => chip(d, r.diet.includes(d), `data-d="${esc(d)}"`)).join('')}</div>
           <p class="sub">Occasion</p><div class="chips">${OCCASIONS.map((o) => chip(o, r.occasions.includes(o), `data-o="${esc(o)}"`)).join('')}</div></div>` : ''}
       </div>
+      ${editMode() && (r.url || r.pages !== 0) ? `<div style="margin-top:1.2rem"><button class="btn quiet" id="reread"${reading ? ' disabled' : ''}>${reading ? 'Reading…' : 'Read again'}</button>
+        <p class="meta" style="text-align:center;margin:.4rem 0 0">Reads the ${r.url ? 'original page' : 'screenshot'} again. You see the result before anything changes.</p></div>` : ''}
       <div style="margin-top:1.2rem"><button class="btn quiet" id="del">Delete this recipe</button></div>`;
 
     const $ = (s) => app.querySelector(s);
@@ -1004,6 +1007,20 @@ async function showRecipe(id) {
           window.scrollTo(0, 0);
           if (next) await fetchList(); // search, sources and tags use the list
         },
+      });
+    };
+    if ($('#reread')) $('#reread').onclick = async () => {
+      reading = true; render();
+      const res = await api(`/api/recipes/${r.id}/reread`, { method: 'POST', quiet: true }).catch(() => null);
+      reading = false;
+      if (me !== view || formOpen) return; // moved on: nothing has changed, so nothing to say
+      render();
+      if (!res || res.error) return toast(res?.error || 'Couldn’t read it. Check your connection.');
+      showReread(r, res, async () => {
+        const saved = await send(`/api/recipes/${r.id}/reread/apply`, 'POST');
+        if (saved.error) return toast(saved.error);
+        r = saved; render(); toast('Updated');
+        await fetchList();
       });
     };
     const retag = async (patch) => { r = await send(`/api/recipes/${r.id}`, 'PATCH', patch); render(); };
@@ -1073,6 +1090,43 @@ function openViewer(r, which) {
   paint();
   document.body.append(v);
   v.querySelector('#vback').focus();
+}
+
+// The result of "Read again", next to what is saved now. Nothing changes unless she takes it.
+const REREAD_NAMES = { title: 'title', description: 'description', servings: 'servings', prepTime: 'prep time', cookTime: 'cook time', totalMinutes: 'total time', ingredients: 'ingredients', steps: 'method', notes: 'notes', source: 'source', course: 'category', main: 'main ingredient', diet: 'dietary tags', occasions: 'occasions' };
+function showReread(cur, { next, kept }, accept) {
+  const changed = Object.keys(REREAD_NAMES).filter((k) => JSON.stringify(cur[k] || '') !== JSON.stringify(next[k] || ''));
+  const held = kept.map((k) => REREAD_NAMES[k]).filter(Boolean).join(', ');
+  const heldNote = held ? ` Your hand edits stay (${held}).` : '';
+  if (!changed.length) return toast(`Read again: no differences.${heldNote}`);
+  const sc = el('<div class="scrim"><div class="sheet reread" role="dialog" aria-modal="true" aria-labelledby="rrq"></div></div>');
+  const sheet = sc.firstElementChild;
+  const close = () => { sc.remove(); document.body.classList.remove('noscroll'); };
+  const body = (x) => `<h3>${esc(x.title)}</h3>
+    <p class="meta">${[['Serves', x.servings], ['Prep', x.prepTime], ['Cook', x.cookTime]].filter((f) => f[1]).map(([l, v]) => `${l} ${esc(v)}`).join(' · ')}</p>
+    ${x.description ? `<p>${esc(x.description)}</p>` : ''}
+    <h3>Ingredients</h3>${x.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
+    <h3>Method</h3><ol>${x.steps.map(stepItem).join('')}</ol>
+    ${x.notes ? `<h3>Notes</h3><p>${esc(x.notes)}</p>` : ''}`;
+  let showNew = true;
+  const paint = () => {
+    sheet.innerHTML = `<div class="sheethead"><h2 id="rrq">New reading</h2><button class="xbtn" id="rx" aria-label="Close">✕</button></div>
+      <div class="chips"><button class="chip ${showNew ? 'on' : ''}" aria-pressed="${showNew}" data-v="new">New</button><button class="chip ${showNew ? '' : 'on'}" aria-pressed="${!showNew}" data-v="cur">Current</button></div>
+      <p class="meta">Changes: ${esc(changed.map((k) => REREAD_NAMES[k]).join(', '))}.${esc(heldNote)}</p>
+      <div class="rrbody">${body(showNew ? next : cur)}</div>
+      <div class="rrbtns"><button class="btn solid" id="ruse">Use new reading</button><button class="btn quiet" id="rkeep">Keep current</button></div>`;
+    sheet.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { showNew = b.dataset.v === 'new'; paint(); }));
+    sheet.querySelector('#rx').onclick = close;
+    sheet.querySelector('#rkeep').onclick = close;
+    sheet.querySelector('#ruse').onclick = () => { close(); accept(); };
+  };
+  sc.onclick = (e) => { if (e.target === sc) close(); };
+  sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
+  addEventListener('hashchange', close, { once: true });
+  paint();
+  document.body.append(sc);
+  document.body.classList.add('noscroll');
+  sheet.querySelector('#ruse').focus();
 }
 
 // "Already in your box?" Shown when a recipe she just added looks like one she has.

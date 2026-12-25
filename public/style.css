@@ -150,6 +150,16 @@ body.noscroll { overflow: hidden; }
 .scrim:has(.sheet) { padding: 0; align-items: flex-end; }
 .sheethead { display: flex; align-items: center; justify-content: space-between; }
 .sheethead h2 { margin: 0; }
+/* "Read again" preview: compact, with the two answers always in reach. */
+.sheet.reread > * { flex: none; }
+.sheet.reread > .meta { margin: 0; }
+.rrbody { font-size: .95rem; line-height: 1.4; }
+.rrbody h3 { margin: .9rem 0 .3rem; font-size: 1.05rem; } .rrbody h3:first-child { margin-top: 0; }
+.rrbody p { margin: 0 0 .3rem; }
+.rrbody .sub, .rrbody li.sub { margin: .5rem 0 .1rem; font-weight: 700; color: var(--muted); }
+.rrbody ul, .rrbody ol { margin: 0; padding-left: 1.1rem; }
+.rrbody li.sub { list-style: none; counter-increment: list-item 0; margin-left: -1.1rem; }
+.rrbtns { position: sticky; bottom: calc(-1.2rem - env(safe-area-inset-bottom)); margin-bottom: calc(-1.2rem - env(safe-area-inset-bottom)); padding: .6rem 0 calc(.8rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: .6rem; }
 .fgroup h3 { margin: 0 0 .5rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .btn.solid { background: var(--accent); color: #fff; }
 .sheethead .link { min-height: 2.6rem; padding: 0 .2rem; text-decoration: none; }
