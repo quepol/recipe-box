@@ -64,7 +64,7 @@ const stepItem = (s) => (isStepHeading(s) ? `<li class="sub">${esc(s.slice(0, -1
 // Notes keep their lines; headings look like the ones above, and numbered notes get quiet number circles.
 const notesBody = (notes) => noteBlocks(notes).map((b) => {
   if (b.head) return `<p class="sub">${esc(b.head)}</p>`;
-  if (b.lines) return `<p class="notes">${esc(b.lines.join('\n'))}</p>`;
+  if (b.lines) return `<div class="nitem">${b.label ? `<b>${esc(b.label)}</b>` : ''}${b.lines.length ? `<p class="notes">${esc(b.lines.join('\n'))}</p>` : ''}</div>`;
   return `<ol class="nlist">${b.items.map((i) => `<li><span class="num">${i.n}</span><div>${i.label ? `<b>${esc(i.label)}</b>` : ''}<p class="notes">${esc(i.lines.join('\n'))}</p></div></li>`).join('')}</ol>`;
 }).join('');
 

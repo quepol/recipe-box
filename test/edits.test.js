@@ -73,5 +73,6 @@ test('numbered notes are picked out, with their opening label or question', () =
     { n: '3', label: 'Pumpkin', lines: ['Use puree. Not filling.'] },
     { n: '4', label: '', lines: ['Blot it well. Really: well.'] },
   ] }]);
-  assert.deepEqual(noteBlocks('Storage:\n3 days.\n1.5 cups is plenty.'), [{ head: 'Storage' }, { lines: ['3 days.', '1.5 cups is plenty.'] }]);
+  assert.deepEqual(noteBlocks('Storage:\n3 days.\n1.5 cups is plenty.'), [{ head: 'Storage' }, { label: '', lines: ['3 days.'] }, { label: '', lines: ['1.5 cups is plenty.'] }]);
+  assert.deepEqual(noteBlocks('Instant Pot: Set it to saute.\n• Bean: 1 can\n• Pork: 2 lb'), [{ label: 'Instant Pot', lines: ['Set it to saute.'] }, { bullets: true, label: '', lines: ['• Bean: 1 can', '• Pork: 2 lb'] }]);
 });
