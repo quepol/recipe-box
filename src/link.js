@@ -2,6 +2,8 @@
 // Sites usually embed the recipe as structured data (schema.org JSON-LD); when
 // they do we hand just that to the reader, otherwise the visible page text.
 
+import { isStepHeading } from '../public/edittext.js';
+
 export class LinkError extends Error {
   constructor(userMessage, detail) { super(detail || userMessage); this.userMessage = userMessage; }
 }
@@ -115,7 +117,12 @@ function steps(v) {
   if (!v) return [];
   if (typeof v === 'string') return v.split(/\n+/).map(clean).filter(Boolean);
   if (Array.isArray(v)) return v.flatMap(steps);
-  if (v.itemListElement) return steps(v.itemListElement);
+  if (v.itemListElement) {
+    // A named section becomes a heading line, unless the name says nothing ("Instructions").
+    const name = clean(v.name).replace(/[:.]+$/, '');
+    const inner = steps(v.itemListElement);
+    return name && inner.length && !/^(instructions?|method|directions?|steps?|preparation)$/i.test(name) ? [`${name}:`, ...inner] : inner;
+  }
   return steps(v.text || v.name);
 }
 const first = (v) => (Array.isArray(v) ? first(v[0]) : v && typeof v === 'object' ? v.url || v.contentUrl || '' : v || '');
@@ -137,17 +144,17 @@ function visibleText(html) {
     .replace(/<(script|style|noscript|svg|template|iframe|nav|footer|form)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\s+/g, ' ')
-    .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article)>|<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|td|dt|dd|section|article|header|title|figcaption|blockquote)>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
   return decode(body).replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n\s*/g, '\n').trim();
 }
 
-// The structured data lists ingredients flat: sub-headings ("For the sauce") are only on the page itself.
-// This finds the stretch of page text holding the ingredients, so the reader can see how they are grouped.
+// The structured data often lists ingredients and steps flat: sub-headings ("For the sauce") are only on the page itself.
+// This finds the stretch of page text holding those lines, so the reader can see how they are grouped.
 const words = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-function ingredientLayout(html, ings) {
+function pageLayout(html, items) {
   const lines = visibleText(html).split('\n');
-  const wanted = ings.map((i) => words(i));
+  const wanted = items.map((i) => words(i));
   // [line number, which ingredient] for every line that reads like one of them.
   const hits = [];
   lines.forEach((line, n) => {
@@ -155,7 +162,7 @@ function ingredientLayout(html, ings) {
     const i = wanted.findIndex((w) => w.length && have.size <= w.length * 2 + 3 && w.filter((x) => have.has(x)).length >= w.length * 0.7);
     if (i >= 0) hits.push([n, i]);
   });
-  // The ingredient list is the run of nearby lines covering the most different ingredients.
+  // The list we want is the run of nearby lines covering the most different ingredients.
   const runs = [];
   for (const h of hits) {
     const run = runs.at(-1);
@@ -163,8 +170,8 @@ function ingredientLayout(html, ings) {
   }
   const found = (run) => new Set(run.map((h) => h[1])).size;
   const best = runs.sort((a, b) => found(b) - found(a))[0];
-  if (!best || found(best) < Math.max(2, ings.length / 2)) return '';
-  return lines.slice(Math.max(0, best[0][0] - 4), best.at(-1)[0] + 1).join('\n').slice(0, 8000);
+  if (!best || found(best) < Math.max(2, items.length / 2)) return '';
+  return lines.slice(Math.max(0, best[0][0] - 4), best.at(-1)[0] + 1).join('\n').slice(0, 12000);
 }
 
 // What the reader gets: { text, image, title }
@@ -178,7 +185,11 @@ export function pageToRecipeText(html, baseUrl) {
     const how = steps(r.recipeInstructions);
     if (ings.length && how.length) {
       const yieldText = [].concat(r.recipeYield ?? []).map(String)[0] || '';
-      const layout = ingredientLayout(html, ings);
+      const layout = pageLayout(html, ings);
+      // Method headings: the data's own if it has them, else the page's.
+      const headed = how.filter(isStepHeading).length;
+      const methodLayout = headed ? '' : pageLayout(html, how);
+      let n = 0;
       const lines = [
         `Title: ${clean(r.name)}`,
         r.description && `Description: ${clean(r.description)}`,
@@ -190,9 +201,10 @@ export function pageToRecipeText(html, baseUrl) {
         list(r.keywords).length && `Keywords: ${list(r.keywords).join(', ')}`,
         (r.suitableForDiet && list(r.suitableForDiet).length) && `Suitable for diet: ${list(r.suitableForDiet).map((d) => d.replace(/^.*\//, '')).join(', ')}`,
         '\nIngredients:', ...ings.map((i) => `- ${i}`),
-        '\nInstructions:', ...how.map((s, i) => `${i + 1}. ${s}`),
+        '\nInstructions:', ...how.map((s) => (isStepHeading(s) ? s : `${++n}. ${s}`)),
         r.recipeNotes && `\nNotes: ${clean(r.recipeNotes)}`,
         layout && `\nIngredients as laid out on the page (for sub-headings only):\n${layout}`,
+        methodLayout && `\nMethod as laid out on the page (for sub-headings only):\n${methodLayout}`,
       ].filter(Boolean);
       return { structured: true, text: lines.join('\n'), image: abs(first(r.image)) || abs(meta('og:image')), title: clean(r.name) };
     }

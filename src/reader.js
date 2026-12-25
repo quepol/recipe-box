@@ -27,7 +27,7 @@ const TOOL = {
           required: ['section', 'items'],
         },
       },
-      steps: { type: 'array', items: { type: 'string' }, description: 'Method steps in order, without step numbers.' },
+      steps: { type: 'array', items: { type: 'string' }, description: 'Method steps in order, without step numbers. A sub-heading ("Make the sauce:") is its own entry ending with a colon, before its steps.' },
       notes: { type: 'string', description: 'Tips, storage notes, substitutions from the screenshot. Empty if none.' },
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
       incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
@@ -57,6 +57,7 @@ The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages a
 - Ignore ads, likes, comments, navigation and app chrome.
 - Keep the author's units. Tidy obvious typos and line-wrap damage. Put the quantity first in each ingredient.
 - Split a paragraph of instructions into separate steps when natural.
+- If the method has sub-headings, give each as its own entry in steps, ending with a colon. Do not add headings that are not there.
 - If it is not a recipe, set is_recipe to false and say what it is.
 - Dietary labels (diet) must be stated in the screenshot. Do not infer them.
 Always respond by calling the save_recipe tool. Do not reply with plain text.`;
@@ -138,6 +139,7 @@ The text is either the recipe's structured data (Title, Yield, Ingredients, Inst
 - Keep the author's units. Put the quantity first in each ingredient. Use ingredient groups (sections) only when the page has sub-headings.
 - "Ingredients as laid out on the page" shows where the sub-headings fall. Group the listed ingredients under those sub-headings, in page order. The Ingredients list stays the authority on what the ingredients are.
 - Split a paragraph of instructions into separate steps when natural.
+- If the method has sub-headings, give each as its own entry in steps, ending with a colon. Do not add headings that are not there. "Method as laid out on the page" shows where they fall; the Instructions list stays the authority on the steps.
 - If the text does not contain a recipe (a home page, an article, a blocked or empty page), set is_recipe to false and say what it is in one short sentence.
 - Dietary labels (diet) must be stated in the text. Do not infer them.
 - Set incomplete to true only if the text itself breaks off or lacks the ingredients or the method. A missing cook time, description or notes does not make a recipe incomplete.
