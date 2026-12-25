@@ -8,7 +8,7 @@ const asIs = (v) => v;
 const fields = (r) => [
   ['ingredients', 'Ingredients', ingredientsToText(r.ingredients), textToIngredients, 10, 'One per line. End a heading with a colon, like “Sauce:”.'],
   ['steps', 'Method', stepsToText(r.steps), textToSteps, 12, 'One step per line. End a heading with a colon, like “Sauce:”.'],
-  ['notes', 'Notes', r.notes, asIs, 4],
+  ['notes', 'Notes', r.notes, asIs, 4, 'End a heading with a colon, like “Storage:”.'],
   ['source', 'Source', r.source, asIs, 0, 'An @account or a website name.'],
   ['description', 'Description', r.description, asIs, 2],
   ['servings', 'Serves', r.servings, asIs, 0],

@@ -75,6 +75,8 @@ test("the recipe card's notes are copied word for word, with their lines", () =>
   assert.equal(cardNotes(tasty), '1. Make ahead.\n2. Pumpkin.');
   const plain = `<section><div><h2>RECIPE NOTES</h2></div><div><p><b>Make ahead:</b> 1 day.</p><p><b>Storage:</b> 3 days.</p></div></section><section><h2>Comments</h2><p>Loved it</p></section>`;
   assert.equal(cardNotes(plain), 'Make ahead: 1 day.\nStorage: 3 days.');
+  const headed = `<div class="wprm-recipe-notes"><h4>Water Amount</h4><p>Use 375 g.</p><p><strong>Butter:</strong></p><p>Salted.</p><p><strong>Tip:</strong> be gentle.</p></div>`;
+  assert.equal(cardNotes(headed), 'Water Amount:\nUse 375 g.\nButter:\nSalted.\nTip: be gentle.');
   assert.equal(cardNotes('<h2>Method</h2><p>Stir.</p>'), '');
 });
 
