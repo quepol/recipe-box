@@ -955,7 +955,7 @@ async function showRecipe(id) {
           <p class="sub">Dietary (only if the recipe says so)</p><div class="chips">${DIETS.map((d) => chip(d, r.diet.includes(d), `data-d="${esc(d)}"`)).join('')}</div>
           <p class="sub">Occasion</p><div class="chips">${OCCASIONS.map((o) => chip(o, r.occasions.includes(o), `data-o="${esc(o)}"`)).join('')}</div></div>` : ''}
       </div>
-      ${editMode() && (r.url || r.pages !== 0) ? `<div style="margin-top:1.2rem"><button class="btn quiet" id="reread"${reading ? ' disabled' : ''}>${reading ? 'Reading…' : 'Read again'}</button>
+      ${editMode() && (r.url || r.pages !== 0) ? `<div style="margin-top:1.2rem"><button class="btn quiet" id="reread"${reading ? ' disabled' : ''}>${reading ? '<span class="spin" aria-hidden="true"></span>Reading…' : 'Read again'}</button>
         <p class="meta" style="text-align:center;margin:.4rem 0 0">Reads the ${r.url ? 'original page' : 'screenshot'} again. You see the result before anything changes.</p></div>` : ''}
       <div style="margin-top:1.2rem"><button class="btn quiet" id="del">Delete this recipe</button></div>`;
 
