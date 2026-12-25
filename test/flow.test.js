@@ -366,6 +366,24 @@ test('a recipe can be fixed by hand, keeps the fix through a re-read, and can be
   assert.equal(back.source, first.source);
 });
 
+test('read again shows a fresh reading and changes nothing until it is accepted', async () => {
+  const { id } = await (await f('/api/recipes', { method: 'POST', body: png(411, 411, [9, 8, 70], 42) })).json();
+  const get = async () => (await f(`/api/recipes/${id}`)).json();
+  const first = await until(async () => { const r = await get(); return r.status === 'ready' && r; });
+  assert.equal((await f(`/api/recipes/${id}/reread/apply`, { method: 'POST' })).status, 409);
+  await f(`/api/recipes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: 'Gran' }) });
+  await f(`/api/recipes/${id}/fav`, { method: 'POST', body: '{"fav":true}' });
+  const before = await get();
+  const { next, kept } = await (await f(`/api/recipes/${id}/reread`, { method: 'POST' })).json();
+  assert.deepEqual(kept, ['source']);
+  assert.equal(next.source, 'Gran');
+  assert.deepEqual(next.ingredients, first.ingredients);
+  assert.deepEqual(await get(), before);
+  const saved = await (await f(`/api/recipes/${id}/reread/apply`, { method: 'POST' })).json();
+  assert.equal(saved.source, 'Gran');
+  assert.ok(saved.favAt);
+});
+
 test('a source can be renamed, travels with a backup, and can be separated again', async () => {
   const { id } = await (await f('/api/recipes', { method: 'POST', body: png(420, 420, [8, 6, 4], 52) })).json();
   const get = async () => (await f(`/api/recipes/${id}`)).json();

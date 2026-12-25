@@ -28,7 +28,8 @@ export class Box extends DurableObject {
       CREATE TABLE IF NOT EXISTS images (id TEXT, kind TEXT, part INTEGER, bytes BLOB, PRIMARY KEY (id, kind, part));
       CREATE INDEX IF NOT EXISTS recipes_hash ON recipes(hash);
       CREATE TABLE IF NOT EXISTS source_names (from_key TEXT PRIMARY KEY, data TEXT);
-      CREATE TABLE IF NOT EXISTS ignored (key TEXT PRIMARY KEY);`);
+      CREATE TABLE IF NOT EXISTS ignored (key TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS rereads (id TEXT PRIMARY KEY, data TEXT);`);
     // Recipes read before tags existed get read once more, automatically.
     let stale = false;
     for (const r of this.all()) {
@@ -140,7 +141,7 @@ export class Box extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/made|\/fav|\/keep|\/revert)?$/.exec(path);
+    const m = /^\/api\/recipes(?:\/([0-9a-f]+))?(\/retry|\/reread|\/reread\/apply|\/made|\/fav|\/keep|\/revert)?$/.exec(path);
 
     if (path === '/api/sources' || path === '/api/sources/separate') return this.sources(request, path);
     if (path === '/api/ignored' && request.method === 'GET') return json(this.ignored());
@@ -171,6 +172,8 @@ export class Box extends DurableObject {
       await this.kick();
       return json({ ok: true });
     }
+    if (m?.[1] && m[2] === '/reread' && request.method === 'POST') return this.reread(m[1]);
+    if (m?.[1] && m[2] === '/reread/apply' && request.method === 'POST') return this.applyReread(m[1]);
     if (m?.[1] && m[2] === '/made' && request.method === 'POST') {
       const r = this.get(m[1]);
       if (!r) return json({ error: 'not found' }, 404);
@@ -215,6 +218,7 @@ export class Box extends DurableObject {
     if (m?.[1] && !m[2] && request.method === 'DELETE') {
       this.sql.exec('DELETE FROM recipes WHERE id = ?', m[1]);
       this.sql.exec('DELETE FROM images WHERE id = ?', m[1]);
+      this.sql.exec('DELETE FROM rereads WHERE id = ?', m[1]);
       return json({ ok: true });
     }
     const img = /^\/img\/([0-9a-f]+)(-thumb|-[1-9])?\.jpg$/.exec(path);
@@ -416,22 +420,59 @@ export class Box extends DurableObject {
       detail: '',
       v: SCHEMA,
       // Anything a person has changed by hand stays as they left it.
-      ...keepEdits(cur, {
-        title: cur?.titleEdited ? cur.title : tidyTitle(r.title),
-        description: r.description || '',
-        servings: r.servings || '',
-        prepTime: r.prep_time || '',
-        cookTime: r.cook_time || '',
-        ingredients: (r.ingredients || []).filter((g) => g.items?.length),
-        steps: r.steps || [],
-        notes: r.notes || '',
-        source: r.source || '',
-        incomplete: cur?.incompleteDismissed ? false : !!r.incomplete, // once she has dismissed the warning, a re-read keeps it dismissed
-        ...extra,
-        ...cleanTags(r),
-      }),
+      ...keepEdits(cur, this.fields(cur, r, extra)),
     });
     this.checkDup(id);
+  }
+
+  // What a reading says the recipe is.
+  fields(cur, r, extra = {}) {
+    return {
+      title: cur?.titleEdited ? cur.title : tidyTitle(r.title),
+      description: r.description || '',
+      servings: r.servings || '',
+      prepTime: r.prep_time || '',
+      cookTime: r.cook_time || '',
+      ingredients: (r.ingredients || []).filter((g) => g.items?.length),
+      steps: r.steps || [],
+      notes: r.notes || '',
+      source: r.source || '',
+      incomplete: cur?.incompleteDismissed ? false : !!r.incomplete, // once she has dismissed the warning, a re-read keeps it dismissed
+      ...extra,
+      ...cleanTags(r),
+    };
+  }
+
+  // "Read again": a fresh reading to look at first. The recipe itself is not touched until it is accepted,
+  // so a page that has gone, or a worse reading, costs nothing.
+  async reread(id) {
+    const cur = this.get(id);
+    if (!cur) return json({ error: 'not found' }, 404);
+    if (cur.status !== 'ready') return json({ error: 'This one is still being read.' }, 409);
+    let fresh;
+    try {
+      const { r, extra } = cur.url ? await this.readFromLink(cur) : { r: await this.readFromImages(id, cur) };
+      if (!r.is_recipe) return json({ error: 'No recipe was found this time. Nothing has changed.' }, 422);
+      fresh = this.fields(cur, r, extra);
+    } catch (e) {
+      console.error('reread failed', id, e?.message || e);
+      const why = (e instanceof ReaderError || e instanceof LinkError) && e.userMessage ? e.userMessage : "I couldn't read it this time.";
+      return json({ error: `${why.replace(/ Take a screenshot.*| Tap Try again\./, '')} Nothing has changed.` }, 422);
+    }
+    const now = this.get(id);
+    if (!now) return json({ error: 'not found' }, 404);
+    this.sql.exec('INSERT OR REPLACE INTO rereads VALUES (?, ?)', id, JSON.stringify(fresh));
+    const next = { ...now, ...keepEdits(now, fresh), original: now.original };
+    return json({ next, kept: Object.keys(now.original || {}) });
+  }
+
+  applyReread(id) {
+    const cur = this.get(id);
+    const row = this.sql.exec('SELECT data FROM rereads WHERE id = ?', id).toArray()[0];
+    if (!cur || cur.status !== 'ready' || !row) return json({ error: 'That reading has gone. Tap Read again.' }, 409);
+    this.patch(id, { v: SCHEMA, ...keepEdits(cur, JSON.parse(row.data)) });
+    this.sql.exec('DELETE FROM rereads WHERE id = ?', id);
+    return json(this.one(id));
   }
 
   // A read that didn't work. A recipe fixed by hand stays in the box as it was, rather than turning into a failed card.
@@ -443,17 +484,35 @@ export class Box extends DurableObject {
     this.patch(id, { status: 'failed', ...data });
   }
 
-  async readLink(id, cur) {
+  // Fetch (or take what Safari gave us) and read a web recipe. Stores nothing.
+  async readFromLink(cur) {
     let page;
     if (cur.pageText) page = { text: cur.pageText, image: cur.pageImage }; // Safari already gave us the page
     else { const got = await fetchPage(this.env, cur.url); page = pageToRecipeText(got.html, got.url); }
     if (page.text.length < 150) throw new LinkError("I couldn't find a recipe on that page. Take a screenshot instead.", 'page text too short');
     const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url || 'shared from Safari' });
+    const host = cur.url ? new URL(cur.url).hostname.replace(/^(www|m)\./, '') : '';
+    return { r, page, extra: { source: r.source || host } };
+  }
+
+  async readFromImages(id, cur) {
+    const pages = cur?.pages || 1;
+    const slices = [];
+    for (let i = 0; i < pages; i++) {
+      const img = this.getImage(id, i === 0 ? 'full' : `full${i}`);
+      // Keep the whole job to a sensible number of images for the reader.
+      slices.push(...(await sliceForReading(this.env, img, { maxSlices: Math.max(2, Math.floor(10 / pages)) })));
+    }
+    console.log(`reading ${id}: ${slices.length} slice(s), ${slices.map((b) => b.length).join(', ')} bytes`);
+    return readRecipe(this.env, slices);
+  }
+
+  async readLink(id, cur) {
+    const { r, page, extra } = await this.readFromLink(cur);
     if (!r.is_recipe) {
       return this.fail(id, { error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
     }
-    const host = cur.url ? new URL(cur.url).hostname.replace(/^(www|m)\./, '') : '';
-    await this.save(id, r, { source: r.source || host, pageText: undefined, pageImage: undefined });
+    await this.save(id, r, { ...extra, pageText: undefined, pageImage: undefined });
     // The page's photo, if it has one and we haven't kept one already. Never fails the recipe.
     if (!this.getImage(id, 'thumb')) {
       const bytes = await fetchImage(this.env, page.image);
@@ -471,15 +530,7 @@ export class Box extends DurableObject {
     try {
       const cur = this.get(id);
       if (cur?.url || cur?.pageText) return await this.readLink(id, cur);
-      const pages = cur?.pages || 1;
-      const slices = [];
-      for (let i = 0; i < pages; i++) {
-        const img = this.getImage(id, i === 0 ? 'full' : `full${i}`);
-        // Keep the whole job to a sensible number of images for the reader.
-        slices.push(...(await sliceForReading(this.env, img, { maxSlices: Math.max(2, Math.floor(10 / pages)) })));
-      }
-      console.log(`reading ${id}: ${slices.length} slice(s), ${slices.map((b) => b.length).join(', ')} bytes`);
-      await this.save(id, await readRecipe(this.env, slices));
+      await this.save(id, await this.readFromImages(id, cur));
     } catch (e) {
       console.error('read failed', id, e?.message || e);
       this.fail(id, {
