@@ -326,3 +326,5 @@ img.shot.noimg { display: none; }
 .sheet .sl { align-self: flex-start; min-height: 2.6rem; display: flex; align-items: center; }
 .srcnote { margin: 0; padding: .7rem .9rem; background: var(--card); border: 1px solid var(--line); border-radius: .9rem; font-size: .95rem; overflow-wrap: anywhere; }
 .srcnote small { display: block; color: var(--muted); font-weight: 700; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; margin-bottom: .2rem; }
+
+.notes { white-space: pre-line; } /* a recipe's notes keep their lines */
