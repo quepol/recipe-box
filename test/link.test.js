@@ -49,6 +49,17 @@ test('structured recipe data is found in a graph and turned into plain text', ()
   assert.match(p.text, /1\. Beat the butter\.\n2\. Bake 1 hr\./);
 });
 
+test('ingredient sub-headings on the page are passed to the reader with the structured data', () => {
+  const ings = ['2 pounds pork shoulder', '1 white onion, quartered', '6 dried ancho chiles', '2 cups masa harina'];
+  const li = (i) => `<li>\n  <span>${i.split(' ')[0]}</span>\n  <span>${i.split(' ').slice(1).join(' ')}</span>\n</li>`;
+  const html = ld({ '@type': 'Recipe', name: 'Tamales', recipeIngredient: ings, recipeInstructions: 'Cook.' })
+    + `<p>A long story about pork.</p>${'<p>filler</p>'.repeat(20)}<h3>Ingredients</h3><h4>Pork filling:</h4><ul>${ings.slice(0, 2).map(li).join('')}</ul>`
+    + `<h4>Chile sauce:</h4><ul>${li(ings[2])}</ul><h4>Masa:</h4><ul>${li(ings[3])}</ul><p>Comments</p>`;
+  const [, layout] = pageToRecipeText(html, 'https://example.com/').text.split('laid out on the page (for sub-headings only):\n');
+  assert.match(layout, /Pork filling:\n2 pounds pork shoulder\n1 white onion, quartered\nChile sauce:\n6 dried ancho chiles\nMasa:\n2 cups masa harina$/);
+  assert.doesNotMatch(layout, /long story|Comments/);
+});
+
 test('instructions as one string are split into steps; a bad block is skipped', () => {
   const html = `<script type="application/ld+json">{not json</script>` + ld({ '@type': 'Recipe', name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Slice the bread.\nToast it.' });
   const p = pageToRecipeText(html, 'https://example.com/');
