@@ -4,7 +4,7 @@ import { sourceInfo, noWayBack, findOriginal, plain, IG_ALL, NONE } from '/sourc
 import { COURSES, DIETS, OCCASIONS, DISH_TYPES, fmtMins, effortOf, ingredientName, ago, mainMatches, titleEnds, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
-import { isStepHeading } from '/edittext.js';
+import { isStepHeading, noteBlocks } from '/edittext.js';
 import { lookalikes, pairKey } from '/lookalike.js';
 
 const app = document.getElementById('app');
@@ -61,17 +61,12 @@ const nav = () => `<nav class="navbar"><button class="navlink" data-nav="back">â
 // Method headings sit in the list without a number or a tick.
 const stepItem = (s) => (isStepHeading(s) ? `<li class="sub">${esc(s.slice(0, -1))}</li>` : `<li>${esc(s)}</li>`);
 
-// Notes keep their lines; a heading line in them looks like the ones in the ingredients and method.
-const notesBody = (notes) => {
-  const out = [];
-  let text = [];
-  const flush = () => { if (text.join('').trim()) out.push(`<p class="notes">${esc(text.join('\n').trim())}</p>`); text = []; };
-  for (const l of notes.split('\n')) {
-    if (isStepHeading(l.trim())) { flush(); out.push(`<p class="sub">${esc(l.trim().slice(0, -1))}</p>`); } else text.push(l);
-  }
-  flush();
-  return out.join('');
-};
+// Notes keep their lines; headings look like the ones above, and numbered notes get quiet number circles.
+const notesBody = (notes) => noteBlocks(notes).map((b) => {
+  if (b.head) return `<p class="sub">${esc(b.head)}</p>`;
+  if (b.lines) return `<p class="notes">${esc(b.lines.join('\n'))}</p>`;
+  return `<ol class="nlist">${b.items.map((i) => `<li><span class="num">${i.n}</span><div>${i.label ? `<b>${esc(i.label)}</b>` : ''}<p class="notes">${esc(i.lines.join('\n'))}</p></div></li>`).join('')}</ol>`;
+}).join('');
 
 // Ticked ingredients and steps are remembered on this phone for 12 hours after the last tap, so leaving a recipe mid-bake loses nothing.
 const TICK_MS = 12 * 3600000;

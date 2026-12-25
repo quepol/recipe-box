@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { noteBlocks } from '../public/edittext.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { cleanEdits, recordEdit, keepEdits, revertEdits } from '../src/edits.js';
@@ -63,4 +64,14 @@ test('every script the app loads is saved for offline use', () => {
   const seen = new Set(['/app.js', ...[...file('/index.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1])]);
   for (const p of seen) for (const m of file(p).matchAll(/from '(\/[\w-]+\.js)'/g)) seen.add(m[1]);
   for (const p of seen) assert.ok(saved.includes(`'${p}'`), `${p} is missing from sw.js`);
+});
+
+test('numbered notes are picked out, with their opening label or question', () => {
+  assert.deepEqual(noteBlocks('1. Make Ahead: Iced cookies keep.\n2. Can I freeze them? Yes.\n3. Pumpkin:\nUse puree. Not filling.\n4. Blot it well. Really: well.'), [{ items: [
+    { n: '1', label: 'Make Ahead', lines: ['Iced cookies keep.'] },
+    { n: '2', label: 'Can I freeze them?', lines: ['Yes.'] },
+    { n: '3', label: 'Pumpkin', lines: ['Use puree. Not filling.'] },
+    { n: '4', label: '', lines: ['Blot it well. Really: well.'] },
+  ] }]);
+  assert.deepEqual(noteBlocks('Storage:\n3 days.\n1.5 cups is plenty.'), [{ head: 'Storage' }, { lines: ['3 days.', '1.5 cups is plenty.'] }]);
 });
