@@ -61,7 +61,7 @@ It is a private recipe box for one household: a home-screen web app on an iPhone
 **Settings** (at the bottom of the home screen) turns edit mode on; it is off by default and remembered per phone. It hides tools to keep things simple; it is not a lock.
 
 - **Edit recipe**: ingredients, method, notes, source, servings, times, main ingredient.
-- **Read again** (bottom of a recipe) reads the original page or screenshot again and shows the result next to what is saved. Nothing changes until **Use new reading**; hand edits stay.
+- **Read again** (bottom of a recipe) reads the original page or screenshot again and shows the result next to what is saved. Flip between them with the buttons or a sideways swipe. Nothing changes until **Use new reading**; hand edits stay.
 - **Tags → Change** on a recipe.
 - **Rename or merge** on a source's page. Future imports of the old spelling follow, it can be undone, and recipes are not rewritten.
 - A field changed by hand is kept through re-reads, and **Revert to original** puts back what was read.
