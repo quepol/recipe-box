@@ -46,7 +46,7 @@ test('structured recipe data is found in a graph and turned into plain text', ()
   assert.match(p.text, /Prep time: 30 min/);
   assert.match(p.text, /Cook time: 1 hr/);
   assert.match(p.text, /- 200g butter\n- 4 eggs/);
-  assert.match(p.text, /1\. Beat the butter\.\n2\. Bake 1 hr\./);
+  assert.match(p.text, /1\. Beat the butter\.\nBake:\n2\. Bake 1 hr\./);
 });
 
 test('ingredient sub-headings on the page are passed to the reader with the structured data', () => {
@@ -58,6 +58,13 @@ test('ingredient sub-headings on the page are passed to the reader with the stru
   const [, layout] = pageToRecipeText(html, 'https://example.com/').text.split('laid out on the page (for sub-headings only):\n');
   assert.match(layout, /Pork filling:\n2 pounds pork shoulder\n1 white onion, quartered\nChile sauce:\n6 dried ancho chiles\nMasa:\n2 cups masa harina$/);
   assert.doesNotMatch(layout, /long story|Comments/);
+});
+
+test('method sub-headings that are only on the page are passed to the reader', () => {
+  const how = ['Simmer the pork until tender.', 'Blend the chiles with the broth.'];
+  const html = ld({ '@type': 'Recipe', name: 'Tamales', recipeIngredient: ['pork', 'chiles'], recipeInstructions: how.map((text) => ({ '@type': 'HowToStep', text })) })
+    + `<h4>Filling:</h4><ol><li>${how[0]}</li></ol><h4>Sauce:</h4><ol><li>${how[1]}</li></ol>`;
+  assert.match(pageToRecipeText(html, 'https://example.com/').text, /Method as laid out[\s\S]*\nFilling:\nSimmer the pork until tender\.\nSauce:\nBlend/);
 });
 
 test('instructions as one string are split into steps; a bad block is skipped', () => {

@@ -4,6 +4,7 @@ import { sourceInfo, noWayBack, findOriginal, plain, IG_ALL, NONE } from '/sourc
 import { COURSES, DIETS, OCCASIONS, DISH_TYPES, fmtMins, effortOf, ingredientName, ago, mainMatches, titleEnds, stemWords } from '/tags.js';
 import { load, save, drop, wipe } from '/store.js';
 import { openEditor } from '/editor.js';
+import { isStepHeading } from '/edittext.js';
 import { lookalikes, pairKey } from '/lookalike.js';
 
 const app = document.getElementById('app');
@@ -56,6 +57,9 @@ const themeSwitch = () => `<button id="theme" aria-label="Switch to ${isDark() ?
 
 // The bar at the top of every page but the home screen.
 const nav = () => `<nav class="navbar"><button class="navlink" data-nav="back">‹ Back</button>${editBadge()}<button class="navlink" data-nav="home"><span><svg viewBox="2 2 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg>Home</span></button></nav>`;
+
+// Method headings sit in the list without a number or a tick.
+const stepItem = (s) => (isStepHeading(s) ? `<li class="sub">${esc(s.slice(0, -1))}</li>` : `<li>${esc(s)}</li>`);
 
 // Ticked ingredients and steps are remembered on this phone for 12 hours after the last tap, so leaving a recipe mid-bake loses nothing.
 const TICK_MS = 12 * 3600000;
@@ -934,7 +938,7 @@ async function showRecipe(id) {
       ${r.incomplete ? `<div class="banner"><button class="bx" id="dismissBanner" aria-label="Dismiss this warning">✕</button><span>${r.url ? `Part of this recipe may be missing. <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a> to check.` : r.pages === 0 ? 'Part of this recipe may be missing from the page that was shared.' : 'Part of this recipe looked cut off in the screenshot. Check the original below.'}</span></div>` : ''}
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
-      <ol class="steps">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+      <ol class="steps">${r.steps.map(stepItem).join('')}</ol>
       ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
       ${r.url ? `<p class="meta"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
       ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
@@ -980,7 +984,7 @@ async function showRecipe(id) {
       node.onclick = () => { ticks.has(key) ? ticks.delete(key) : (ticks.add(key), noteCooking()); show(node, ticks.has(key)); saveTicks(r.id, ticks); };
     });
     tickable('.row', 'i', (b, on) => { b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); b.querySelector('.box').textContent = on ? '✓' : ''; });
-    tickable('.steps li', 's', (li, on) => li.classList.toggle('done', on));
+    tickable('.steps li:not(.sub)', 's', (li, on) => li.classList.toggle('done', on));
     $('#made').onclick = async () => {
       const made = !r.madeAt;
       r = { ...r, ...(await send(`/api/recipes/${r.id}/made`, 'POST', { made })) };
@@ -1048,7 +1052,7 @@ function openViewer(r, which) {
     ${[['Serves', full.servings], ['Prep', full.prepTime], ['Cook', full.cookTime]].filter((f) => f[1]).map(([l, x]) => `<span class="vfact">${l} ${esc(x)}</span>`).join(' ')}
     ${url ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
     <h3>Ingredients</h3>${full.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
-    <h3>Method</h3><ol>${full.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
+    <h3>Method</h3><ol>${full.steps.map(stepItem).join('')}</ol></div>`;
   async function paint() {
     const mine = which === 'new';
     const id = mine ? r.id : d.of;

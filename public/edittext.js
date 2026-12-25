@@ -24,3 +24,5 @@ export function textToIngredients(text) {
 
 export const stepsToText = (steps = []) => steps.join('\n\n');
 export const textToSteps = clean;
+// The method is one list; a short line ending in ":" in it is a sub-heading ("Make the sauce:"), not a step.
+export const isStepHeading = (s) => s.length <= 60 && s.endsWith(':');

@@ -107,6 +107,9 @@ ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
 ol.steps li { counter-increment: s; display: flex; gap: .8rem; padding: .8rem 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 ol.steps li::before { content: counter(s); flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: .85rem; margin-top: .1rem; }
 ol.steps li.done { opacity: .45; }
+ol.steps li.sub { display: block; counter-increment: none; cursor: default; padding: .2rem 0 0; border: 0; }
+ol.steps li.sub::before { content: none; }
+.vtext li.sub { list-style: none; counter-increment: list-item 0; }
 .shot { width: 100%; border-radius: 1rem; border: 1px solid var(--line); }
 .tags { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: .4rem; display: flex; flex-direction: column; gap: .6rem; }
 .tags h3 { margin: 0; font-size: 1.05rem; }

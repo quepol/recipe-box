@@ -7,7 +7,7 @@ const asIs = (v) => v;
 // name, label, value as text, text back to value, rows (0 = a single line), hint
 const fields = (r) => [
   ['ingredients', 'Ingredients', ingredientsToText(r.ingredients), textToIngredients, 10, 'One per line. End a heading with a colon, like “Sauce:”.'],
-  ['steps', 'Method', stepsToText(r.steps), textToSteps, 12, 'One step per line.'],
+  ['steps', 'Method', stepsToText(r.steps), textToSteps, 12, 'One step per line. End a heading with a colon, like “Sauce:”.'],
   ['notes', 'Notes', r.notes, asIs, 4],
   ['source', 'Source', r.source, asIs, 0, 'An @account or a website name.'],
   ['description', 'Description', r.description, asIs, 2],
