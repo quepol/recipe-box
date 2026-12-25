@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, duration, pageToRecipeText, pageAddress, decode, sniffShared, fromLink, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
+import { cleanUrl, duration, pageToRecipeText, pageAddress, cardNotes, decode, sniffShared, fromLink, LinkError, SOCIAL_MESSAGE } from '../src/link.js';
 
 const throwsMsg = (fn, re) => assert.throws(fn, (e) => e instanceof LinkError && re.test(e.userMessage));
 
@@ -65,6 +65,17 @@ test('method sub-headings that are only on the page are passed to the reader', (
   const html = ld({ '@type': 'Recipe', name: 'Tamales', recipeIngredient: ['pork', 'chiles'], recipeInstructions: how.map((text) => ({ '@type': 'HowToStep', text })) })
     + `<h4>Filling:</h4><ol><li>${how[0]}</li></ol><h4>Sauce:</h4><ol><li>${how[1]}</li></ol>`;
   assert.match(pageToRecipeText(html, 'https://example.com/').text, /Method as laid out[\s\S]*\nFilling:\nSimmer the pork until tender\.\nSauce:\nBlend/);
+});
+
+test("the recipe card's notes are copied word for word, with their lines", () => {
+  const wprm = `<div class="wprm-recipe-notes-container"><h3>Notes</h3><div class="wprm-recipe-notes"><span><strong>Filling:</strong> about 4 cups.</span>
+    <ul><li><strong>Bean:</strong> 1 can</li><li><a href="/p">red chili pork</a>.</li></ul><div class="wprm-spacer"></div><span>Freeze up to 3 months.</span></div></div><div>Nutrition</div>`;
+  assert.equal(cardNotes(wprm), 'Filling: about 4 cups.\n• Bean: 1 can\n• red chili pork.\nFreeze up to 3 months.');
+  const tasty = `<div class="tasty-recipes-notes"><h3>Notes</h3><div class="tasty-recipes-notes-body"><ol><li><p>Make ahead.</p></li><li>Pumpkin.</li></ol></div></div><div>Did you make this?</div>`;
+  assert.equal(cardNotes(tasty), '1. Make ahead.\n2. Pumpkin.');
+  const plain = `<section><div><h2>RECIPE NOTES</h2></div><div><p><b>Make ahead:</b> 1 day.</p><p><b>Storage:</b> 3 days.</p></div></section><section><h2>Comments</h2><p>Loved it</p></section>`;
+  assert.equal(cardNotes(plain), 'Make ahead: 1 day.\nStorage: 3 days.');
+  assert.equal(cardNotes('<h2>Method</h2><p>Stir.</p>'), '');
 });
 
 test('instructions as one string are split into steps; a bad block is skipped', () => {

@@ -940,7 +940,7 @@ async function showRecipe(id) {
       <div class="h2row"><h2>Ingredients</h2><button class="link" id="copy">Copy list</button></div>${ingredients}
       <h2>Method</h2>
       <ol class="steps">${r.steps.map(stepItem).join('')}</ol>
-      ${r.notes ? `<h2>Notes</h2><p>${esc(r.notes)}</p>` : ''}
+      ${r.notes ? `<h2>Notes</h2><p class="notes">${esc(r.notes)}</p>` : ''}
       ${r.url ? `<p class="meta"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the original page</a></p>` : ''}
       ${r.url && !r.pages ? '' : `<h2>${r.url ? 'Photo from the page' : (r.pages || 1) > 1 ? 'Original screenshots' : 'Original screenshot'}</h2>`}
       ${r.url && !r.pages ? '' : Array.from({ length: r.pages || 1 }, (_, i) => `<img class="shot" src="/img/${r.id}${i ? '-' + i : ''}.jpg" alt="Original screenshot ${i + 1} of the recipe">`).join('')}
@@ -1107,7 +1107,7 @@ function showReread(cur, { next, kept }, accept) {
     ${x.description ? `<p>${esc(x.description)}</p>` : ''}
     <h3>Ingredients</h3>${x.ingredients.map((g) => `${g.section ? `<p class="sub">${esc(g.section)}</p>` : ''}<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
     <h3>Method</h3><ol>${x.steps.map(stepItem).join('')}</ol>
-    ${x.notes ? `<h3>Notes</h3><p>${esc(x.notes)}</p>` : ''}`;
+    ${x.notes ? `<h3>Notes</h3><p class="notes">${esc(x.notes)}</p>` : ''}`;
   let showNew = true, tallest = 0;
   const paint = () => {
     sheet.innerHTML = `<div class="sheethead"><h2 id="rrq">New reading</h2><button class="xbtn" id="rx" aria-label="Close">✕</button></div>

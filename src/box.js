@@ -328,7 +328,7 @@ export class Box extends DurableObject {
     if (dupe) return this.again(dupe.id);
     const id = hex(crypto.getRandomValues(new Uint8Array(6)));
     this.sql.exec('INSERT INTO recipes (id, created_at, status, hash) VALUES (?, ?, ?, ?)', id, Date.now(), 'pending', hash);
-    this.patch(id, { url: url || undefined, pageText: page.text, pageImage: page.image || '', pages: 0 });
+    this.patch(id, { url: url || undefined, pageText: page.text, pageImage: page.image || '', pageNotes: page.notes || undefined, pages: 0 });
     await this.kick();
     return json({ id }, 201);
   }
@@ -487,12 +487,12 @@ export class Box extends DurableObject {
   // Fetch (or take what Safari gave us) and read a web recipe. Stores nothing.
   async readFromLink(cur) {
     let page;
-    if (cur.pageText) page = { text: cur.pageText, image: cur.pageImage }; // Safari already gave us the page
+    if (cur.pageText) page = { text: cur.pageText, image: cur.pageImage, notes: cur.pageNotes }; // Safari already gave us the page
     else { const got = await fetchPage(this.env, cur.url); page = pageToRecipeText(got.html, got.url); }
     if (page.text.length < 150) throw new LinkError("I couldn't find a recipe on that page. Take a screenshot instead.", 'page text too short');
     const r = await readRecipeFromText(this.env, { text: page.text, url: cur.url || 'shared from Safari' });
     const host = cur.url ? new URL(cur.url).hostname.replace(/^(www|m)\./, '') : '';
-    return { r, page, extra: { source: r.source || host } };
+    return { r, page, extra: { source: r.source || host, ...(page.notes && { notes: page.notes }) } };
   }
 
   async readFromImages(id, cur) {
@@ -512,7 +512,7 @@ export class Box extends DurableObject {
     if (!r.is_recipe) {
       return this.fail(id, { error: `${r.problem || "That page doesn't have a recipe on it."} If it does, take a screenshot instead.` });
     }
-    await this.save(id, r, { ...extra, pageText: undefined, pageImage: undefined });
+    await this.save(id, r, { ...extra, pageText: undefined, pageImage: undefined, pageNotes: undefined });
     // The page's photo, if it has one and we haven't kept one already. Never fails the recipe.
     if (!this.getImage(id, 'thumb')) {
       const bytes = await fetchImage(this.env, page.image);

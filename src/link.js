@@ -174,7 +174,61 @@ function pageLayout(html, items) {
   return lines.slice(Math.max(0, best[0][0] - 4), best.at(-1)[0] + 1).join('\n').slice(0, 12000);
 }
 
-// What the reader gets: { text, image, title }
+// The recipe card's own Notes box, copied word for word (the structured data rarely carries it, and nothing is
+// gained by having the reader retype it). Known recipe-card plugins first, then a heading that says "Notes".
+const NOTE_BOXES = ['wprm-recipe-notes', 'tasty-recipes-notes', 'mv-create-notes'];
+const NOTE_HEADING = /^(recipe |cook[’']?s |chef[’']?s )?notes:?$/i;
+
+// The HTML from `from` up to where the element around it closes (or `stop` says so).
+function restOfElement(html, from, stop = () => false) {
+  const tags = /<(\/?)(div|section|aside|article|footer|main|body|h[1-6])\b[^>]*>/gi;
+  tags.lastIndex = from;
+  let depth = 0, m;
+  while ((m = tags.exec(html))) {
+    const [, closing, name] = m;
+    if (/^h/i.test(name)) { if (!closing && stop(+name[1])) break; continue; }
+    depth += closing ? -1 : 1;
+    // A heading is sometimes boxed on its own, so only leave once something has been collected.
+    if (depth < 0 && (visibleText(html.slice(from, m.index)) || depth < -2)) break;
+  }
+  return html.slice(from, m ? m.index : from + 20000);
+}
+
+// Paragraphs, bullets and numbers kept as lines.
+function noteLines(html) {
+  const listed = html
+    .replace(/<(script|style|noscript|svg|template|iframe|form|button|figure)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (m, inner) => { let n = 0; return `<br>${inner.replace(/<li\b[^>]*>/gi, () => `<br>${++n}. `)}<br>`; })
+    .replace(/<li\b[^>]*>/gi, '<br>• ')
+    .replace(/<(ul|p)\b[^>]*>/gi, '<br>')
+    .replace(/<\/?(a|abbr|b|em|i|mark|small|span|strong|sub|sup|u)\b[^>]*>/gi, '');
+  return visibleText(listed)
+    .replace(/^(•|\d+\.)\n/gm, '$1 ') // a bullet whose text sat in its own paragraph
+    .split('\n').filter((l) => !/^(•|\d+\.)?$/.test(l)).join('\n');
+}
+
+export function cardNotes(html) {
+  const page = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
+  let found = '';
+  for (const cls of NOTE_BOXES) {
+    const open = new RegExp(`<div\\b[^>]*class=["'](?:[^"']*\\s)?${cls}(?:\\s[^"']*)?["'][^>]*>`, 'i').exec(page);
+    if (open) { found = noteLines(restOfElement(page, open.index + open[0].length)); break; }
+  }
+  if (!found) {
+    for (const h of page.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)) {
+      if (!NOTE_HEADING.test(clean(h[2]))) continue;
+      found = noteLines(restOfElement(page, h.index + h[0].length, (level) => level <= +h[1]));
+      if (found) break;
+    }
+  }
+  const lines = found.split('\n');
+  if (NOTE_HEADING.test(lines[0] || '')) lines.shift();
+  return lines.join('\n').slice(0, 10000);
+}
+
+// What the reader gets: { text, image, title, notes }
 export function pageToRecipeText(html, baseUrl) {
   const meta = (p) => new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]*content=["']([^"']*)["']`, 'i').exec(html)?.[1]
     || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${p}["']`, 'i').exec(html)?.[1] || '';
@@ -206,11 +260,11 @@ export function pageToRecipeText(html, baseUrl) {
         layout && `\nIngredients as laid out on the page (for sub-headings only):\n${layout}`,
         methodLayout && `\nMethod as laid out on the page (for sub-headings only):\n${methodLayout}`,
       ].filter(Boolean);
-      return { structured: true, text: lines.join('\n'), image: abs(first(r.image)) || abs(meta('og:image')), title: clean(r.name) };
+      return { structured: true, notes: cardNotes(html), text: lines.join('\n'), image: abs(first(r.image)) || abs(meta('og:image')), title: clean(r.name) };
     }
   }
   const text = visibleText(html).slice(0, 24000);
-  return { structured: false, text, image: abs(meta('og:image')), title: clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '') };
+  return { structured: false, notes: cardNotes(html), text, image: abs(meta('og:image')), title: clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '') };
 }
 
 export async function fetchImage(env, url) {

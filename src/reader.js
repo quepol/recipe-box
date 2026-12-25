@@ -28,7 +28,7 @@ const TOOL = {
         },
       },
       steps: { type: 'array', items: { type: 'string' }, description: 'Method steps in order, without step numbers. A sub-heading ("Make the sauce:") is its own entry ending with a colon, before its steps.' },
-      notes: { type: 'string', description: 'Tips, storage notes, substitutions from the screenshot. Empty if none.' },
+      notes: { type: 'string', description: 'Tips, storage notes, substitutions. A Notes section is copied in full, one note per line. Empty if none.' },
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
       incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
       course: { type: 'string', enum: COURSES, description: 'Where this belongs in the recipe box. Desserts and baked goods are both "Sweets". Pick exactly one.' },
@@ -59,6 +59,7 @@ The screenshots come from Instagram, TikTok, Pinterest, recipe blogs, messages a
 - Split a paragraph of instructions into separate steps when natural.
 - If the method has sub-headings, give each as its own entry in steps, ending with a colon. Do not add headings that are not there.
 - If it is not a recipe, set is_recipe to false and say what it is.
+- If the recipe has its own Notes section, copy all of it into notes, word for word, keeping its lines. Do not shorten or summarise it.
 - Dietary labels (diet) must be stated in the screenshot. Do not infer them.
 Always respond by calling the save_recipe tool. Do not reply with plain text.`;
 
@@ -82,7 +83,7 @@ export async function readRecipe(env, slices) {
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: env.RECIPE_MODEL || MODEL_DEFAULT,
-      max_tokens: 4096,
+      max_tokens: 8192,
       system: SYSTEM,
       tools: [TOOL],
       tool_choice: { type: 'auto' }, // newer models reject a forced tool choice; the prompt requires the call
@@ -154,7 +155,7 @@ export async function readRecipeFromText(env, { text, url }) {
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: env.RECIPE_MODEL || MODEL_DEFAULT,
-      max_tokens: 4096,
+      max_tokens: 8192,
       system: SYSTEM_TEXT,
       tools: [TOOL],
       tool_choice: { type: 'auto' },
