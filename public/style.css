@@ -335,3 +335,7 @@ ol.nlist .num { flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; b
 ol.nlist li > div { min-width: 0; padding-top: .15rem; }
 ol.nlist .notes { margin: 0; overflow-wrap: anywhere; }
 ol.nlist b + .notes { margin-top: .15rem; }
+.nitem { margin: 0 0 .8rem; }
+.nitem .notes { margin: 0; overflow-wrap: anywhere; }
+.nitem b + .notes { margin-top: .15rem; }
+.sub + .nitem { margin-top: .25rem; }
