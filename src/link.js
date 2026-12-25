@@ -84,7 +84,15 @@ export async function fetchPage(env, url) {
 }
 
 // ---------- understanding the page ----------
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', frac12: '½', frac14: '¼', frac34: '¾', deg: '°', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', frac12: '½', frac14: '¼', frac34: '¾', deg: '°', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', sup1: '¹', sup2: '²', sup3: '³', frac13: '⅓', frac23: '⅔', frac18: '⅛', times: '×', eacute: 'é', egrave: 'è', ntilde: 'ñ', trade: '™', reg: '®', middot: '·', bull: '•' };
+
+// Footnote marks become ordinary numbers: "¹For best flavour" -> "1. For best flavour", "bacon¹" -> "bacon (1)".
+// Squared and cubed units ("cm²") are left alone.
+const RAISED = '¹²³⁴⁵⁶⁷⁸⁹';
+const raise = (html) => String(html).replace(/<sup\b[^>]*>\s*(?:<a\b[^>]*>)?\s*\[?([1-9])\]?\s*(?:<\/a>)?\s*<\/sup>/gi, (m, n) => RAISED[n - 1]);
+export const footnotes = (s) => s
+  .replace(new RegExp(`^([ \\t]*)([${RAISED}])[ \\t]*`, 'gm'), (m, pad, c) => `${pad}${RAISED.indexOf(c) + 1}. `)
+  .replace(new RegExp(`(?<!\\b(?:cm|mm|m|in|ft))[ \\t]*([${RAISED}])`, 'g'), (m, c) => ` (${RAISED.indexOf(c) + 1})`);
 export const decode = (s) => String(s).replace(/&(#x?[0-9a-f]+|[a-z0-9]+);/gi, (m, e) => {
   if (e[0] === '#') {
     const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -92,7 +100,7 @@ export const decode = (s) => String(s).replace(/&(#x?[0-9a-f]+|[a-z0-9]+);/gi, (
   }
   return ENTITIES[e.toLowerCase()] ?? m;
 });
-const clean = (s) => decode(String(s ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const clean = (s) => footnotes(decode(raise(s ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim());
 
 // "PT1H30M" -> "1 hr 30 min"
 export function duration(iso) {
@@ -198,7 +206,7 @@ function restOfElement(html, from, stop = () => false) {
 // with ":", the same mark headings carry in the method.
 function noteLines(html) {
   const heading = (inner) => { const t = inner.replace(/<[^>]+>/g, '').trim().replace(/\s*:+$/, ''); return t ? `<br>${t}:<br>` : '<br>'; };
-  const listed = html
+  const listed = raise(html)
     .replace(/<(script|style|noscript|svg|template|iframe|form|button|figure)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\s+/g, ' ')
@@ -208,7 +216,7 @@ function noteLines(html) {
     .replace(/<li\b[^>]*>/gi, '<br>• ')
     .replace(/<(ul|p)\b[^>]*>/gi, '<br>')
     .replace(/<\/?(a|abbr|b|em|i|mark|small|span|strong|sub|sup|u)\b[^>]*>/gi, '');
-  return visibleText(listed)
+  return footnotes(visibleText(listed))
     .replace(/^(•|\d+\.)\n/gm, '$1 ') // a bullet whose text sat in its own paragraph
     .split('\n').filter((l) => !/^(•|\d+\.)?$/.test(l)).join('\n');
 }
@@ -267,7 +275,7 @@ export function pageToRecipeText(html, baseUrl) {
       return { structured: true, notes: cardNotes(html), text: lines.join('\n'), image: abs(first(r.image)) || abs(meta('og:image')), title: clean(r.name) };
     }
   }
-  const text = visibleText(html).slice(0, 24000);
+  const text = footnotes(visibleText(raise(html))).slice(0, 24000);
   return { structured: false, notes: cardNotes(html), text, image: abs(meta('og:image')), title: clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '') };
 }
 

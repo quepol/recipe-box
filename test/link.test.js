@@ -80,6 +80,13 @@ test("the recipe card's notes are copied word for word, with their lines", () =>
   assert.equal(cardNotes('<h2>Method</h2><p>Stir.</p>'), '');
 });
 
+test('raised footnote numbers become plain ones', () => {
+  const box = `<div class="wprm-recipe-notes"><p>&sup1;Do not omit the bacon.</p><p><sup>2</sup>Either chili powder.</p><p>³Mild. Use a 20 cm² pan.</p></div>`;
+  assert.equal(cardNotes(box), '1. Do not omit the bacon.\n2. Either chili powder.\n3. Mild. Use a 20 cm² pan.');
+  const p = pageToRecipeText(ld({ '@type': 'Recipe', name: 'Chili', recipeIngredient: ['1 lb bacon&sup1;', '1 tsp cayenne<sup>3</sup>'], recipeInstructions: 'Cook.' }), 'https://example.com/');
+  assert.match(p.text, /- 1 lb bacon \(1\)\n- 1 tsp cayenne \(3\)/);
+});
+
 test('instructions as one string are split into steps; a bad block is skipped', () => {
   const html = `<script type="application/ld+json">{not json</script>` + ld({ '@type': 'Recipe', name: 'Toast', recipeIngredient: ['bread'], recipeInstructions: 'Slice the bread.\nToast it.' });
   const p = pageToRecipeText(html, 'https://example.com/');
