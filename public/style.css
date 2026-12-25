@@ -152,15 +152,17 @@ body.noscroll { overflow: hidden; }
 .sheethead h2 { margin: 0; }
 /* "Read again" preview: compact, with the two answers always in reach. */
 .sheet.reread { touch-action: pan-y pinch-zoom; height: 88vh; } /* one height, so lines stay put as she flips */
-.rrbtns { margin-top: auto !important; }
+.rrbtns { margin-top: auto !important; margin-inline: -1.2rem; padding-inline: 1.2rem !important; } /* full width, so nothing shows past the sides */
 .sheet.reread > * { flex: none; }
 .sheet.reread > .meta { margin: 0; }
+.sheet.reread > .chips { position: sticky; top: -.6rem; z-index: 1; margin: -.5rem -1.2rem; padding: .5rem 1.2rem; background: var(--bg); border-bottom: 1px solid var(--line); } /* which one she is reading, however far down */
 .rrbody { font-size: .95rem; line-height: 1.4; }
 .rrbody h3 { margin: .9rem 0 .3rem; font-size: 1.05rem; } .rrbody h3:first-child { margin-top: 0; }
 .rrbody p { margin: 0 0 .3rem; }
 .rrbody .sub, .rrbody li.sub { margin: .5rem 0 .1rem; font-weight: 700; color: var(--muted); }
-.rrbody ul, .rrbody ol { margin: 0; padding-left: 1.1rem; }
-.rrbody li.sub { list-style: none; counter-increment: list-item 0; margin-left: -1.1rem; }
+.rrbody ul { margin: 0; padding-left: 1.1rem; }
+.rrbody ol { margin: 0; padding-left: 1.7rem; } /* room for two-digit step numbers */
+.rrbody li.sub { list-style: none; counter-increment: list-item 0; margin-left: -1.7rem; }
 .rrbtns { position: sticky; bottom: calc(-1.2rem - env(safe-area-inset-bottom)); margin-bottom: calc(-1.2rem - env(safe-area-inset-bottom)); padding: .6rem 0 calc(.8rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); display: flex; gap: .6rem; }
 .fgroup h3 { margin: 0 0 .5rem; font-size: .8rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .btn.solid { background: var(--accent); color: #fff; }
