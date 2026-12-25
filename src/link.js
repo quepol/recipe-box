@@ -194,12 +194,16 @@ function restOfElement(html, from, stop = () => false) {
   return html.slice(from, m ? m.index : from + 20000);
 }
 
-// Paragraphs, bullets and numbers kept as lines.
+// Paragraphs, bullets and numbers kept as lines. A sub-heading (a real one, or a line that is only bold) ends
+// with ":", the same mark headings carry in the method.
 function noteLines(html) {
+  const heading = (inner) => { const t = inner.replace(/<[^>]+>/g, '').trim().replace(/\s*:+$/, ''); return t ? `<br>${t}:<br>` : '<br>'; };
   const listed = html
     .replace(/<(script|style|noscript|svg|template|iframe|form|button|figure)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/<h[1-6]\b[^>]*>(.*?)<\/h[1-6]>/gi, (m, inner) => heading(inner))
+    .replace(/<(p|div|span)\b[^>]*>\s*<(strong|b)\b[^>]*>([^<]{1,60})<\/\2>\s*(?:<br\s*\/?>|<\/\1>)/gi, (m, _t, _b, inner) => heading(inner))
     .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (m, inner) => { let n = 0; return `<br>${inner.replace(/<li\b[^>]*>/gi, () => `<br>${++n}. `)}<br>`; })
     .replace(/<li\b[^>]*>/gi, '<br>• ')
     .replace(/<(ul|p)\b[^>]*>/gi, '<br>')

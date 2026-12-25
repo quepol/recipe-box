@@ -328,3 +328,4 @@ img.shot.noimg { display: none; }
 .srcnote small { display: block; color: var(--muted); font-weight: 700; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; margin-bottom: .2rem; }
 
 .notes { white-space: pre-line; } /* a recipe's notes keep their lines */
+.sub + .notes { margin-top: .25rem; }

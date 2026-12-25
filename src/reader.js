@@ -28,7 +28,7 @@ const TOOL = {
         },
       },
       steps: { type: 'array', items: { type: 'string' }, description: 'Method steps in order, without step numbers. A sub-heading ("Make the sauce:") is its own entry ending with a colon, before its steps.' },
-      notes: { type: 'string', description: 'Tips, storage notes, substitutions. A Notes section is copied in full, one note per line. Empty if none.' },
+      notes: { type: 'string', description: 'Tips, storage notes, substitutions. A Notes section is copied in full, one note per line; a sub-heading in it is its own line ending with a colon. Empty if none.' },
       source: { type: 'string', description: 'Website, account or author if visible (e.g. "@somecook on Instagram"). Empty if not.' },
       incomplete: { type: 'boolean', description: 'True if parts of the recipe look cut off or missing (e.g. ingredients but no method).' },
       course: { type: 'string', enum: COURSES, description: 'Where this belongs in the recipe box. Desserts and baked goods are both "Sweets". Pick exactly one.' },
