@@ -136,6 +136,7 @@ The text is either the recipe's structured data (Title, Yield, Ingredients, Inst
 - The title is only the dish's name. Drop site names and taglines such as "- Allrecipes".
 - Ignore ads, comments, newsletter prompts and navigation. Skip the blog story; keep tips and storage notes in notes.
 - Keep the author's units. Put the quantity first in each ingredient. Use ingredient groups (sections) only when the page has sub-headings.
+- "Ingredients as laid out on the page" shows where the sub-headings fall. Group the listed ingredients under those sub-headings, in page order. The Ingredients list stays the authority on what the ingredients are.
 - Split a paragraph of instructions into separate steps when natural.
 - If the text does not contain a recipe (a home page, an article, a blocked or empty page), set is_recipe to false and say what it is in one short sentence.
 - Dietary labels (diet) must be stated in the text. Do not infer them.
