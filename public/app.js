@@ -1086,17 +1086,45 @@ function openViewer(r, which) {
     v.innerHTML = `<div class="vtabs"><button class="${mine ? 'on' : ''}" aria-pressed="${mine}" data-w="new">Just added</button><button class="${mine ? '' : 'on'}" aria-pressed="${!mine}" data-w="saved">Saved ${esc(shortDate(d.ofCreatedAt))}</button></div>
       <div class="vimgs">${isLink ? '<p class="vhint">Loading…</p>' : urls.map((u, i) => `<img src="${u}" alt="${mine ? 'The screenshot you just added' : 'The screenshot you saved earlier'}${urls.length > 1 ? `, page ${i + 1}` : ''}">`).join('')}</div>
       <p class="vhint">${isLink ? 'Read from the web page' : 'Pinch to zoom'}</p><button class="btn" id="vback">Back to your choices</button>`;
-    v.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { which = b.dataset.w; paint(); }));
+    v.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => flip(b.dataset.w)));
     v.querySelector('#vback').onclick = () => v.remove();
     if (isLink) {
       const full = await api(`/api/recipes/${id}`).catch(() => null);
       const box = v.querySelector('.vimgs');
       if (box && (which === 'new') === mine) box.innerHTML = full && full.ingredients ? textPane(full, url) : '<p class="vhint">Couldn’t load that recipe.</p>';
     }
+    await Promise.all([...v.querySelectorAll('.vimgs img')].map((i) => i.decode().catch(() => {})));
   }
+  // Show the other copy at the same place down the page.
+  async function flip(to) {
+    if (to === which) return;
+    const top = v.querySelector('.vimgs').scrollTop;
+    which = to;
+    await paint();
+    if (which === to) v.querySelector('.vimgs').scrollTop = top;
+  }
+  onSideSwipe(v, (right) => flip(right ? 'new' : 'saved')); // the order of the buttons
   paint();
   document.body.append(v);
   v.querySelector('#vback').focus();
+}
+
+// A sideways swipe: fn(true) for rightwards, fn(false) for leftwards. Only clearly sideways one-finger strokes count, so
+// scrolling and pinching never trigger it, nor do strokes from the screen's edge (iOS uses those for Back) or while zoomed in.
+function onSideSwipe(node, fn) {
+  let from = null;
+  node.ontouchstart = (e) => {
+    const t = e.touches[0];
+    const zoomed = (window.visualViewport?.scale || 1) > 1.01;
+    from = !zoomed && e.touches.length === 1 && t.clientX > 30 && t.clientX < innerWidth - 30 ? [t.clientX, t.clientY] : null;
+  };
+  node.ontouchcancel = () => { from = null; };
+  node.ontouchend = (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1];
+    from = null;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) >= 2 * Math.abs(dy)) fn(dx > 0);
+  };
 }
 
 // The result of "Read again", next to what is saved now. Nothing changes unless she takes it.
@@ -1131,24 +1159,14 @@ function showReread(cur, { next, kept }, accept) {
     sheet.querySelector('#rkeep').onclick = close;
     sheet.querySelector('#ruse').onclick = () => { close(); accept(); };
   };
-  // Swipe left for Current, right for New (the order of the buttons). Only clearly sideways strokes count, so scrolling
-  // never flips it, and not ones from the screen's edge, which iOS uses for Back.
-  let from = null;
-  sheet.ontouchstart = (e) => {
-    const t = e.touches[0];
-    from = e.touches.length === 1 && t.clientX > 30 && t.clientX < innerWidth - 30 ? [t.clientX, t.clientY] : null;
-  };
-  sheet.ontouchcancel = () => { from = null; };
-  sheet.ontouchend = (e) => {
-    if (!from) return;
-    const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1];
-    from = null;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || showNew === dx > 0) return;
-    showNew = dx > 0;
+  // Swipe left for Current, right for New (the order of the buttons).
+  onSideSwipe(sheet, (right) => {
+    if (showNew === right) return;
+    showNew = right;
     const top = sheet.scrollTop;
     paint();
     sheet.scrollTop = top; // same place, so the two can be compared
-  };
+  });
   sc.onclick = (e) => { if (e.target === sc) close(); };
   sc.onkeydown = (e) => { if (e.key === 'Escape') close(); };
   addEventListener('hashchange', close, { once: true });
